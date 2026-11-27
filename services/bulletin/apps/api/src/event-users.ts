@@ -12,8 +12,14 @@ export type AppMember = {
   mergedIntoUserId: string | null; version: number; authVersion: number;
   sessionId: string; sessionCreatedAt: string;
   authProviderId: string;
+  profileImageUrl: string | null;
   privacyConsented: boolean;
 };
+
+function kakaoImageUrl(image: string | null | undefined): string | null {
+  if (!image || !/^https?:\/\/(?:[a-z0-9-]+\.)*kakaocdn\.net\//i.test(image)) return null;
+  return image.replace(/^http:/i, 'https:');
+}
 
 /** fresh bypasses the auth cookie cache; recent OAuth proof is a separate requirement. */
 export async function getMember(c: Context<AppEnv>, options: { required?: boolean; fresh?: boolean } = {}): Promise<AppMember | null> {
@@ -53,6 +59,7 @@ export async function getMember(c: Context<AppEnv>, options: { required?: boolea
     memberVerificationRevokedAt: iso(row.member_verification_revoked_at), status: row.status,
     mergedIntoUserId: row.merged_into_user_id, version: row.version, authVersion,
     sessionId: session.id, sessionCreatedAt: iso(session.createdAt)!, authProviderId: session.authProviderId || '',
+    profileImageUrl: session.authProviderId === 'kakao' ? kakaoImageUrl(result.user.image) : null,
     privacyConsented: row.privacy_policy_version === PRIVACY_VERSION };
 }
 

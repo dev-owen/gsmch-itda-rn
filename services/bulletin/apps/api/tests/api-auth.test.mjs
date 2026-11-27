@@ -176,12 +176,14 @@ test('PostgreSQL privacy: active users must accept the current version and can s
 
 test('PostgreSQL Kakao: browser OAuth persists explicit consent and deletion unlinks the vendor account', { skip: !databaseUrl }, async (t) => fixture(async ({ pool, request, env }) => {
   Object.assign(env, { KAKAO_CLIENT_ID: 'test-kakao-client', KAKAO_CLIENT_SECRET: 'test-kakao-secret', KAKAO_ADMIN_KEY: 'test-kakao-admin-key' });
+  const profileImage = 'http://t1.kakaocdn.net/account_images/default_profile.jpeg';
   let unlinked = false;
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url === 'https://kauth.kakao.com/oauth/token') return Response.json({ access_token: 'test-kakao-token', token_type: 'bearer', expires_in: 3600 });
     if (url === 'https://kapi.kakao.com/v2/user/me') return Response.json({ id: 12345, kakao_account: {
-      email: 'kakao@example.test', is_email_valid: true, is_email_verified: true, profile: { nickname: 'Kakao User' },
+      email: 'kakao@example.test', is_email_valid: true, is_email_verified: true,
+      profile: { nickname: 'Kakao User', profile_image_url: profileImage, is_default_image: true },
     } });
     assert.equal(url, 'https://kapi.kakao.com/v1/user/unlink');
     assert.equal(init.headers.Authorization, `KakaoAK ${env.KAKAO_ADMIN_KEY}`);
@@ -205,7 +207,9 @@ test('PostgreSQL Kakao: browser OAuth persists explicit consent and deletion unl
   assert.equal(finish.status, 302, await finish.clone().text());
   const { token } = (await pool.query('SELECT token FROM "session"')).rows[0];
   const cookie = sessionCookie(token);
-  assert.equal((await request('/v1/me', cookie)).status, 200);
+  const profile = await request('/v1/me', cookie);
+  assert.equal(profile.status, 200);
+  assert.equal((await profile.json()).user.profileImageUrl, profileImage.replace('http:', 'https:'));
   const prepare = await request('/v1/me/delete/prepare', cookie, { method: 'POST', headers: { ...headers,
     'Idempotency-Key': randomUUID() }, body: '{}' });
   assert.equal(prepare.status, 201, await prepare.clone().text());

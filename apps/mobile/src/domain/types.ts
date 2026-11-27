@@ -18,6 +18,7 @@ export interface EventSyncStatus { schedule: string; lastRun: SyncResult | null;
 export interface AppUser {
   id: string;
   name: string;
+  profileImageUrl?: string | null;
   role: Role;
   isMemberVerified: boolean;
   verificationRequestedAt?: string | null;

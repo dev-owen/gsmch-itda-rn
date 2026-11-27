@@ -81,8 +81,13 @@ test('PostgreSQL retreat: generic application/name routes cannot bypass the retr
   for (const caller of [actor, admin]) {
     await assert.rejects(() => correctParticipantName(pool, caller, created.registration.id, '우회 이름', created.registration.version), { code: 'RETREAT_PROFILE_LOCKED' });
   }
-  const updated = await updateMemberProfile(pool, actor, { name: '새 이름', peerGroup: '97또래', gender: 'other', phoneNumber: '010 7777 8888' });
+  const original = (await pool.query('SELECT * FROM app_users WHERE user_id=$1', [actor.userId])).rows[0];
+  await assert.rejects(() => updateMemberProfile(pool, actor, { name: '변경되면 안 되는 이름', peerGroup: '97또래' }), { code: 'PROFILE_FIELDS_READ_ONLY' });
+  await assert.rejects(() => updateMemberProfile(pool, actor, { gender: null }), { code: 'PROFILE_FIELDS_READ_ONLY' });
+  assert.deepEqual((await pool.query('SELECT * FROM app_users WHERE user_id=$1', [actor.userId])).rows[0], original);
+  const updated = await updateMemberProfile(pool, actor, { name: '새 이름', peerGroup: original.peer_group, gender: original.gender, phoneNumber: '010 7777 8888' });
   assert.equal(updated.name, '새 이름'); assert.equal(updated.phone_number, '01077778888');
+  assert.equal(updated.peer_group, original.peer_group); assert.equal(updated.gender, original.gender);
   assert.equal((await pool.query('SELECT participant_name FROM registrations')).rows[0].participant_name, '홍길동');
   await assert.rejects(() => updateMemberProfile(pool, actor, { role: 'admin' }));
 }));

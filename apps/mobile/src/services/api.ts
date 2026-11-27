@@ -125,7 +125,7 @@ export const api = {
   async listMyRegistrations() { return (await listAll<WireRegistration>('/v1/me/registrations')).map(registration); },
   async cancelRegistration(id: string, expectedVersion: number) { return registration((await request<{ registration: WireRegistration }>(`/v1/me/registrations/${pathId(id)}`, { method: 'DELETE', body: json({ expectedVersion }) })).registration); },
   async updateRegistrationName(id: string, participantName: string, expectedVersion: number) { return registration((await request<{ registration: WireRegistration }>(`/v1/me/registrations/${pathId(id)}`, { method: 'PATCH', body: json({ participantName, expectedVersion }) })).registration); },
-  async updateProfile(input: { name: string; peerGroup?: string | null; gender?: AppUser['gender']; phoneNumber?: string | null }) { return user((await request<{ user: AppUser }>('/v1/me', { method: 'PATCH', body: json(input) })).user); },
+  async updateProfile(input: { name: string; phoneNumber?: string | null }) { return user((await request<{ user: AppUser }>('/v1/me', { method: 'PATCH', body: json(input) })).user); },
   async completeKakaoProfile(input: KakaoSignupInput) {
     return user((await request<{ user: AppUser }>('/v1/me/complete-profile', { method: 'POST', body: json(input) })).user);
   },

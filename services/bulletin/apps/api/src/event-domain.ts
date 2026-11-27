@@ -180,11 +180,17 @@ export function memberView(row: MemberRow) { return { id: row.user_id, name: row
   peerGroup: row.peer_group || null, gender: row.gender || null, phoneNumber: row.phone_number || null }; }
 
 export async function updateMemberProfile(pool: Pool, actor: Actor, body: unknown): Promise<MemberRow> {
-  const input = profilePatchInput.parse(body);
+  const { peerGroup, gender, ...input } = profilePatchInput.parse(body);
   return transaction(pool, async (client) => {
-    ensureActiveMember((await lockMembers(client, [actor.userId]))[0], actor);
-    const fields = { name: 'name', peerGroup: 'peer_group', gender: 'gender', phoneNumber: 'phone_number' } as const;
+    const current = ensureActiveMember((await lockMembers(client, [actor.userId]))[0], actor);
+    // Older app versions include both read-only fields in every profile save.
+    if ((peerGroup !== undefined && peerGroup !== (current.peer_group || null))
+      || (gender !== undefined && gender !== (current.gender || null))) {
+      throw new EventError(422, 'PROFILE_FIELDS_READ_ONLY', '또래와 성별은 마이페이지에서 변경할 수 없어요.');
+    }
+    const fields = { name: 'name', phoneNumber: 'phone_number' } as const;
     const keys = Object.keys(input) as Array<keyof typeof fields>;
+    if (keys.length === 0) return current;
     const parameters = [actor.userId, ...keys.map((key) => input[key])];
     const assignments = keys.map((key, index) => `${fields[key]}=$${index + 2}`).join(',');
     return (await client.query<MemberRow>(`UPDATE app_users SET ${assignments},version=version+1,updated_at=now() WHERE user_id=$1 RETURNING *`, parameters)).rows[0];

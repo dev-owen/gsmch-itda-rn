@@ -32,6 +32,9 @@ eventRoutes.onError((error, c) => {
 function canSee(event: EventRow, member: AppMember | null) {
   return event.publication_status === 'published' && (event.visibility === 'public' || member?.isMemberVerified);
 }
+function ownMemberView(row: MemberRow, member: AppMember) {
+  return { ...memberView(row), profileImageUrl: member.profileImageUrl };
+}
 async function requireLockedAdmin(client: PoolClient, member: AppMember) {
   const row = ensureActiveMember((await lockMembers(client, [member.userId]))[0], member);
   if (row.role !== 'admin') throw new EventError(403, 'FORBIDDEN', '관리자 권한이 필요합니다.');
@@ -73,12 +76,12 @@ eventRoutes.get('/events/:id', async (c) => {
 eventRoutes.get('/me', async (c) => {
   const member = await requireUser(c);
   const row = (await c.get('pool').query<MemberRow>('SELECT * FROM app_users WHERE user_id=$1', [member.userId])).rows[0];
-  return c.json({ user: memberView(row) }, 200, noStore);
+  return c.json({ user: ownMemberView(row, member) }, 200, noStore);
 });
 eventRoutes.patch('/me', async (c) => {
   const member = await requireUser(c);
   const row = await updateMemberProfile(c.get('pool'), member, await c.req.json());
-  return c.json({ user: memberView(row) }, 200, noStore);
+  return c.json({ user: ownMemberView(row, member) }, 200, noStore);
 });
 eventRoutes.post('/me/complete-profile', async (c) => {
   const member = await requireUser(c);
@@ -93,7 +96,7 @@ eventRoutes.post('/me/complete-profile', async (c) => {
       version=version+1,updated_at=now() WHERE user_id=$1 RETURNING *`,
     [member.userId, input.name, input.gender, input.peerGroup])).rows[0];
   });
-  return c.json({ user: memberView(row) }, 200, noStore);
+  return c.json({ user: ownMemberView(row, member) }, 200, noStore);
 });
 eventRoutes.post('/me/member-verification', async (c) => {
   const member = await requireUser(c);
@@ -101,7 +104,7 @@ eventRoutes.post('/me/member-verification', async (c) => {
     ensureActiveMember((await lockMembers(client, [member.userId]))[0], member);
     return (await client.query<MemberRow>('UPDATE app_users SET verification_requested_at=now(), version=version+1, updated_at=now() WHERE user_id=$1 RETURNING *', [member.userId])).rows[0];
   });
-  return c.json({ user: memberView(row) }, 200, noStore);
+  return c.json({ user: ownMemberView(row, member) }, 200, noStore);
 });
 eventRoutes.get('/me/registrations', async (c) => {
   const member = await requireUser(c);
