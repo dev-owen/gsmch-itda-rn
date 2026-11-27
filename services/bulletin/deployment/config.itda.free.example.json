@@ -1,0 +1,6 @@
+{
+  "publicOrigin": "https://itda-api.gsmch-youth-dev.workers.dev",
+  "hyperdriveId": "REPLACE_WITH_ITDA_HYPERDRIVE_ID",
+  "mediaBucket": "itda-media",
+  "bulletinSourceOrigin": "https://gsmch-youth-bulletin.gsmch-youth-dev.workers.dev"
+}

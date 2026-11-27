@@ -9,7 +9,7 @@ import type { Gender, RetreatAnswers } from './retreat-types.js';
 
 export class EventError extends HTTPException {
   readonly code: string;
-  constructor(status: 400 | 401 | 403 | 404 | 409 | 422, code: string, message: string) {
+  constructor(status: 400 | 401 | 403 | 404 | 409 | 422 | 428, code: string, message: string) {
     super(status, { message, res: Response.json({ code, message }, { status, headers: { 'Cache-Control': 'no-store' } }) });
     this.code = code;
   }
@@ -20,6 +20,8 @@ export type MemberRow = {
   member_verification_revoked_at: Date | string | null; verification_requested_at: Date | string | null;
   status: 'active' | 'merged' | 'deleting'; merged_into_user_id: string | null; version: number; auth_version: number;
   peer_group?: string | null; gender?: Gender | null; phone_number?: string | null;
+  privacy_policy_version?: string | null;
+  signup_completed_at?: Date | string | null;
 };
 // User API calls must obey ownership/deadlines even when the account also has an admin role.
 export type Actor = { userId: string; authVersion: number; access?: 'user' };
@@ -174,6 +176,7 @@ export function retreatAnswersView(raw: unknown): RetreatAnswers | null {
 }
 export function memberView(row: MemberRow) { return { id: row.user_id, name: row.name, role: row.role,
   isMemberVerified: row.is_member_verified, verificationRequestedAt: iso(row.verification_requested_at), version: row.version,
+  signupCompleted: !!row.signup_completed_at,
   peerGroup: row.peer_group || null, gender: row.gender || null, phoneNumber: row.phone_number || null }; }
 
 export async function updateMemberProfile(pool: Pool, actor: Actor, body: unknown): Promise<MemberRow> {

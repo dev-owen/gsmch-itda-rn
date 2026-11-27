@@ -23,6 +23,7 @@ CREATE INDEX IF NOT EXISTS auth_account_operations_expiry ON auth_account_operat
 -- Existing sessions have no provider proof and must sign in again for sensitive actions.
 ALTER TABLE "session" ADD COLUMN IF NOT EXISTS "authVersion" integer NOT NULL DEFAULT 1;
 ALTER TABLE "session" ADD COLUMN IF NOT EXISTS "authProviderId" text NOT NULL DEFAULT '';
+ALTER TABLE "account" ADD COLUMN IF NOT EXISTS "appleRevocationToken" text;
 
 -- Every auth-library write must participate in the same USER lock/version protocol
 -- as registration and merge transactions, including OAuth callback writes.

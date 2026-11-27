@@ -7,7 +7,7 @@ import { transaction } from './db.js';
 import { requireUser } from './event-users.js';
 import { assertCanRegister, ensureActiveMember, EventError, lockMembers, publicEvent, registrationView,
   retreatAnswersView, type Actor, type EventRow, type MemberRow, type RegistrationRow } from './event-domain.js';
-import { DEMO_EVENT_ID, nehemiahWinterRetreat, RETREAT_SLUG } from './retreat-content.js';
+import { DEMO_EVENT_ID, nehemiahWinterAnnouncement, nehemiahWinterRetreat, RETREAT_SLUG } from './retreat-content.js';
 import { phoneNumberInput, retreatRegistrationInput } from './retreat-validation.js';
 import type { RetreatAnswers, RetreatRegistrationInput } from './retreat-types.js';
 
@@ -73,6 +73,7 @@ export async function registerForRetreat(pool: Pool, actor: Actor, body: unknown
 
 retreatRoutes.get('/retreats/nehemiah-winter', async (c) => {
   const row = (await c.get('pool').query<EventRow>(`SELECT * FROM events WHERE id=$1 AND publication_status='published' AND visibility='public'`, [DEMO_EVENT_ID])).rows[0];
+  if (!row && c.req.query('view') === 'home') return c.json({ announcement: nehemiahWinterAnnouncement }, 200, noStore);
   if (!row) throw new EventError(404, 'RETREAT_UNAVAILABLE', '수련회 안내를 준비하고 있습니다.');
   return c.json({ retreat: { ...nehemiahWinterRetreat, event: publicEvent(row) } }, 200, noStore);
 });

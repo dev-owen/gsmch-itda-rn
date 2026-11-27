@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createHmac, randomUUID, webcrypto } from 'node:crypto';
+import { createHmac, generateKeyPairSync, randomUUID, sign, webcrypto } from 'node:crypto';
 import pg from 'pg';
 import { app } from '../.test-dist/index.js';
+import { PRIVACY_VERSION } from '../.test-dist/privacy.js';
 
 globalThis.crypto ??= webcrypto;
 const databaseUrl = process.env.ACCOUNT_TEST_DATABASE_URL || process.env.EVENT_TEST_DATABASE_URL;
@@ -59,7 +60,7 @@ async function fixture(run, envOverrides = {}) {
       await pool.query('INSERT INTO "user" (id,name,email) VALUES ($1,$1,$2)', [id, `${id}@test.invalid`]);
       await pool.query('INSERT INTO "account" (id,"userId","providerId","accountId") VALUES ($1,$2,$3,$2)',
         [`account-${id}`, id, provider || 'kakao']);
-      await pool.query('INSERT INTO app_users (user_id,name,role) VALUES ($1,$1,$2)', [id, role]);
+      await pool.query('INSERT INTO app_users (user_id,name,role,privacy_policy_version,privacy_consented_at) VALUES ($1,$1,$2,$3,now())', [id, role, PRIVACY_VERSION]);
       if (role === 'admin') await pool.query('INSERT INTO admin_users (user_id) VALUES ($1)', [id]);
       await pool.query(`INSERT INTO "session" (id,"userId",token,"expiresAt","authVersion","authProviderId")
         VALUES ($1,$2,$3,now()+interval '1 day',1,$4)`, [`session-${id}`, id, token, provider]);
@@ -81,6 +82,53 @@ async function denied(response, status, code) {
   assert.equal((await response.json()).code, code);
   assert.equal(response.headers.get('Cache-Control'), 'no-store');
 }
+
+test('PostgreSQL Kakao signup saves membership choices atomically and queues member verification only for a peer group', { skip: !databaseUrl }, async () => fixture(async ({ pool, user, request }) => {
+  const member = await user('signup-member', 'kakao');
+  const guest = await user('signup-guest', 'kakao');
+  const apple = await user('signup-apple', 'apple');
+  const submit = (actor, body) => request('/v1/me/complete-profile', actor?.cookie, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const memberInput = { name: ' 김잇다 ', gender: 'male', peerGroup: '93또래', notChurchMember: false };
+  await denied(await submit(null, memberInput), 401, 'UNAUTHENTICATED');
+  await denied(await submit(apple, memberInput), 403, 'KAKAO_LOGIN_REQUIRED');
+  await denied(await submit(member, { ...memberInput, gender: 'other' }), 422, 'VALIDATION_ERROR');
+  await denied(await submit(member, { ...memberInput, peerGroup: '09또래' }), 422, 'VALIDATION_ERROR');
+  await denied(await submit(member, { ...memberInput, notChurchMember: true }), 422, 'VALIDATION_ERROR');
+  await pool.query("UPDATE app_users SET phone_number='01012345678' WHERE user_id=$1", [member.id]);
+  const first = await submit(member, memberInput);
+  assert.equal(first.status, 200, await first.clone().text());
+  const { user: saved } = await first.json();
+  assert.equal(saved.name, '김잇다');
+  assert.equal(saved.gender, 'male');
+  assert.equal(saved.peerGroup, '93또래');
+  assert.equal(saved.signupCompleted, true);
+  assert.equal(saved.phoneNumber, '01012345678');
+  assert.equal(saved.isMemberVerified, false);
+  assert.ok(saved.verificationRequestedAt);
+  const retry = await submit(member, { ...memberInput, name: '재시도' });
+  assert.deepEqual(await retry.json(), { user: saved });
+  assert.deepEqual(await (await request('/v1/me', member.cookie)).json(), { user: saved });
+  const second = await submit(guest, { name: ' 방문자 ', gender: 'female', peerGroup: null, notChurchMember: true });
+  assert.equal(second.status, 200, await second.clone().text());
+  const { user: guestProfile } = await (await request('/v1/me', guest.cookie)).json();
+  assert.equal(guestProfile.signupCompleted, true);
+  assert.equal(guestProfile.peerGroup, null);
+  assert.equal(guestProfile.verificationRequestedAt, null);
+}));
+
+test('public privacy and account deletion pages work without a database or app login', async () => {
+  const env = { PRIVACY_OPERATOR_NAME: '잇다 <test>', PRIVACY_CONTACT_EMAIL: 'privacy@example.test' };
+  const metadata = await app.request('http://localhost/v1/privacy', {}, env);
+  assert.equal((await metadata.json()).version, PRIVACY_VERSION);
+  const privacy = await app.request('http://localhost/privacy', {}, env);
+  assert.equal(privacy.status, 200);
+  assert.match(await privacy.text(), /잇다 &lt;test&gt;/);
+  const deletion = await app.request('http://localhost/account-deletion', {}, env);
+  assert.equal(deletion.status, 200);
+  assert.match(await deletion.text(), /mailto:privacy@example\.test/);
+});
 
 test('PostgreSQL OAuth starts: Google admin and Kakao app flows preserve state without issuing an unverified session', { skip: !databaseUrl }, async () => fixture(async ({ pool, request, env }) => {
   Object.assign(env, { GOOGLE_CLIENT_ID: 'test-google-client', GOOGLE_CLIENT_SECRET: 'test-google-secret',
@@ -105,20 +153,152 @@ test('PostgreSQL OAuth starts: Google admin and Kakao app flows preserve state w
   assert.equal((await pool.query('SELECT id FROM "session"')).rowCount, 0);
 }));
 
+test('PostgreSQL privacy: active users must accept the current version and can start deletion before consent', { skip: !databaseUrl }, async () => fixture(async ({ pool, request, user }) => {
+  const actor = await user('old-app-user', 'kakao');
+  await pool.query("UPDATE app_users SET privacy_policy_version='old' WHERE user_id=$1", [actor.id]);
+  await denied(await request('/v1/me', actor.cookie), 428, 'PRIVACY_CONSENT_REQUIRED');
+  assert.equal((await request('/v1/events', actor.cookie)).status, 200);
+  const headers = { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() };
+  assert.equal((await request('/v1/me/delete/prepare', actor.cookie, { method: 'POST', headers, body: '{}' })).status, 201);
+  const accept = (version, accepted = true) => request('/v1/me/privacy-consent', actor.cookie, {
+    method: 'POST', headers, body: JSON.stringify({ version, accepted }),
+  });
+  await denied(await accept('old'), 409, 'PRIVACY_VERSION_CHANGED');
+  assert.equal((await accept(PRIVACY_VERSION, false)).status, 422);
+  assert.equal((await accept(PRIVACY_VERSION)).status, 200);
+  const consent = (await pool.query('SELECT privacy_policy_version,privacy_consented_at FROM app_users WHERE user_id=$1', [actor.id])).rows[0];
+  assert.equal(consent.privacy_policy_version, PRIVACY_VERSION);
+  assert.ok(consent.privacy_consented_at instanceof Date);
+  assert.equal((await accept(PRIVACY_VERSION)).status, 200);
+  assert.deepEqual((await pool.query('SELECT privacy_policy_version,privacy_consented_at FROM app_users WHERE user_id=$1', [actor.id])).rows[0], consent);
+  assert.equal((await request('/v1/me', actor.cookie)).status, 200);
+}));
+
+test('PostgreSQL Kakao: browser OAuth persists explicit consent and deletion unlinks the vendor account', { skip: !databaseUrl }, async (t) => fixture(async ({ pool, request, env }) => {
+  Object.assign(env, { KAKAO_CLIENT_ID: 'test-kakao-client', KAKAO_CLIENT_SECRET: 'test-kakao-secret', KAKAO_ADMIN_KEY: 'test-kakao-admin-key' });
+  let unlinked = false;
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url === 'https://kauth.kakao.com/oauth/token') return Response.json({ access_token: 'test-kakao-token', token_type: 'bearer', expires_in: 3600 });
+    if (url === 'https://kapi.kakao.com/v2/user/me') return Response.json({ id: 12345, kakao_account: {
+      email: 'kakao@example.test', is_email_valid: true, is_email_verified: true, profile: { nickname: 'Kakao User' },
+    } });
+    assert.equal(url, 'https://kapi.kakao.com/v1/user/unlink');
+    assert.equal(init.headers.Authorization, `KakaoAK ${env.KAKAO_ADMIN_KEY}`);
+    assert.equal(init.body.get('target_id'), '12345');
+    unlinked = true;
+    return Response.json({ id: 12345 });
+  });
+  const headers = { 'Content-Type': 'application/json' };
+  async function login(version) {
+    const start = await request('/api/auth/sign-in/social', null, { method: 'POST', headers, body: JSON.stringify({
+      provider: 'kakao', callbackURL: 'itda://auth/callback', additionalData: { privacyConsentVersion: version },
+    }) });
+    assert.equal(start.status, 200, await start.clone().text());
+    const state = new URL((await start.json()).url).searchParams.get('state');
+    const stateCookie = start.headers.getSetCookie().map(cookie => cookie.split(';')[0]).join('; ');
+    return request(`/api/auth/callback/kakao?code=test-kakao-code&state=${state}`, stateCookie);
+  }
+  assert.equal((await login()).status, 302);
+  assert.equal((await pool.query('SELECT id FROM "user"')).rowCount, 0);
+  const finish = await login(PRIVACY_VERSION);
+  assert.equal(finish.status, 302, await finish.clone().text());
+  const { token } = (await pool.query('SELECT token FROM "session"')).rows[0];
+  const cookie = sessionCookie(token);
+  assert.equal((await request('/v1/me', cookie)).status, 200);
+  const prepare = await request('/v1/me/delete/prepare', cookie, { method: 'POST', headers: { ...headers,
+    'Idempotency-Key': randomUUID() }, body: '{}' });
+  assert.equal(prepare.status, 201, await prepare.clone().text());
+  const { id, operationToken } = await prepare.json();
+  const operationHeaders = { ...headers, 'X-Account-Operation-Token': operationToken, 'Idempotency-Key': randomUUID() };
+  const preview = await request(`/v1/me/delete/${id}/preview`, cookie, { headers: operationHeaders });
+  const { snapshotHash } = await preview.json();
+  const deletion = await request(`/v1/me/delete/${id}/confirm`, cookie, { method: 'POST', headers: operationHeaders,
+    body: JSON.stringify({ snapshotHash, confirmed: true }) });
+  assert.equal(deletion.status, 200, await deletion.clone().text());
+  assert.equal(unlinked, true);
+}));
+
+test('PostgreSQL Apple: verified native login stores consent and a revocable credential without collecting email', { skip: !databaseUrl }, async (t) => fixture(async ({ pool, request, env }) => {
+  const developer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const issuer = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const nonce = randomUUID();
+  const issue = (subject) => {
+    const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const iat = Math.floor(Date.now() / 1000);
+    const token = `${encode({ alg: 'RS256', kid: 'test-issuer-key' })}.${encode({ iss: 'https://appleid.apple.com', sub: subject,
+      aud: env.APPLE_BUNDLE_ID, iat, exp: iat + 600, nonce, email: 'private@example.test' })}`;
+    return `${token}.${sign('RSA-SHA256', Buffer.from(token), issuer.privateKey).toString('base64url')}`;
+  };
+  Object.assign(env, { APPLE_BUNDLE_ID: 'com.gsmchyouth.itda', APPLE_TEAM_ID: 'TESTTEAM', APPLE_KEY_ID: 'TESTKEY',
+    APPLE_PRIVATE_KEY: developer.privateKey.export({ type: 'pkcs8', format: 'pem' }) });
+  const token = issue('native-only-subject');
+  let revoked = '';
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    assert.ok(url.startsWith('https://appleid.apple.com/auth/'), url);
+    if (url.endsWith('/keys')) return Response.json({ keys: [{ ...issuer.publicKey.export({ format: 'jwk' }), kid: 'test-issuer-key', alg: 'RS256' }] });
+    assert.equal(init.body.get('client_id'), env.APPLE_BUNDLE_ID);
+    assert.ok(init.body.get('client_secret'));
+    if (url.endsWith('/token')) return Response.json({ id_token: init.body.get('code') === 'wrong-subject-code' ? issue('another-subject') : token,
+      refresh_token: 'private-test-refresh-token' });
+    assert.ok(url.endsWith('/revoke'));
+    revoked = init.body.get('token');
+    return new Response(null, { status: 200 });
+  });
+  const headers = { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() };
+  const post = (path, body, cookie = null, extraHeaders = {}) => request(path, cookie, {
+    method: 'POST', headers: { ...headers, ...extraHeaders }, body: JSON.stringify(body),
+  });
+  const login = (code, version, expectedNonce = nonce) => post('/api/auth/sign-in/social', { provider: 'apple',
+    callbackURL: 'itda://auth/callback', idToken: { token, nonce: expectedNonce, accessToken: 'untrusted-token' },
+    additionalData: { appleAuthorizationCode: code, privacyConsentVersion: version },
+  });
+  assert.equal((await login('wrong-subject-code', PRIVACY_VERSION)).status, 401);
+  assert.equal((await login('valid-code', PRIVACY_VERSION, randomUUID())).status, 401);
+  assert.ok((await login('valid-code')).status >= 400);
+  assert.equal((await pool.query('SELECT id FROM "user"')).rowCount, 0);
+  const loggedIn = await login('valid-code', PRIVACY_VERSION);
+  assert.equal(loggedIn.status, 200, await loggedIn.clone().text());
+  const client = await loggedIn.json();
+  const cookie = sessionCookie(client.token);
+  const account = (await pool.query('SELECT * FROM "account"')).rows[0];
+  assert.equal(account.idToken, null);
+  assert.equal(account.accessToken, null);
+  assert.ok(account.appleRevocationToken && account.appleRevocationToken !== 'private-test-refresh-token');
+  assert.match(client.user.email, /^apple-.*@apple\.itda\.invalid$/);
+  assert.equal((await request('/v1/me', cookie)).status, 200);
+  await denied(await request('/v1/admin/me', cookie), 403, 'GOOGLE_LOGIN_REQUIRED');
+  const prepared = await post('/v1/me/delete/prepare', {}, cookie);
+  assert.equal(prepared.status, 201, await prepared.clone().text());
+  const { id, operationToken } = await prepared.json();
+  const proofHeaders = { 'X-Account-Operation-Token': operationToken };
+  const preview = await request(`/v1/me/delete/${id}/preview`, cookie, { headers: proofHeaders });
+  const { snapshotHash } = await preview.json();
+  const removed = await post(`/v1/me/delete/${id}/confirm`, { snapshotHash, confirmed: true }, cookie, proofHeaders);
+  assert.equal(removed.status, 200, await removed.clone().text());
+  assert.equal((await removed.json()).appleManualRevocation, false);
+  assert.equal(revoked, 'private-test-refresh-token');
+  await denied(await request('/v1/me', cookie), 401, 'UNAUTHENTICATED');
+  assert.equal((await pool.query('SELECT id FROM "account"')).rowCount, 0);
+}));
+
 test('PostgreSQL API: verified session provider and database role protect every access surface', { skip: !databaseUrl }, async (t) => fixture(async ({ pool, user, request }) => {
   const kakao = await user('kakao-user', 'kakao');
   const kakaoAdmin = await user('kakao-admin', 'kakao', 'admin');
   const google = await user('google-user', 'google');
   const googleAdmin = await user('google-admin', 'google', 'admin');
   const legacy = await user('legacy-admin', '', 'admin');
+  const apple = await user('apple-user', 'apple');
 
-  await t.test('Kakao users can read their profile while Google sessions use the separate account-proof endpoint', async () => {
+  await t.test('Kakao and Apple users can read their profile while Google sessions use the separate account-proof endpoint', async () => {
     assert.equal((await request('/v1/me', kakao.cookie)).status, 200);
     assert.equal((await request('/v1/me/registrations', kakao.cookie)).status, 200);
     assert.equal((await request('/v1/me/retreats/nehemiah-winter/registration', kakao.cookie)).status, 200);
+    assert.equal((await request('/v1/me/registrations', apple.cookie)).status, 200);
     for (const actor of [google, googleAdmin, legacy]) {
-      await denied(await request('/v1/me', actor.cookie), 403, 'KAKAO_LOGIN_REQUIRED');
-      await denied(await request('/v1/me/registrations', actor.cookie), 403, 'KAKAO_LOGIN_REQUIRED');
+      await denied(await request('/v1/me', actor.cookie), 403, 'APP_LOGIN_REQUIRED');
+      await denied(await request('/v1/me/registrations', actor.cookie), 403, 'APP_LOGIN_REQUIRED');
     }
     const proof = await request('/v1/account/session', google.cookie);
     assert.equal(proof.status, 200);

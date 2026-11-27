@@ -13,7 +13,7 @@ type DraftContextValue = {
   draft: RetreatDraft; view: DraftState['view']; reviewed: boolean; reviewedEventVersion: number | null;
   locked: { participantName: boolean; peerGroup: boolean; gender: boolean; phoneNumber: boolean };
   update(patch: Partial<RetreatDraft>): void; setView(view: DraftState['view']): void;
-  setReviewed(checked: boolean, eventVersion: number): void; beginGuestLogin(): void; cancelGuestLogin(): void; clear(): void;
+  setReviewed(checked: boolean, eventVersion: number): void; beginGuestLogin(): void; clear(): void;
 };
 const DraftContext = createContext<DraftContextValue | null>(null);
 const blankDraft = (): RetreatDraft => ({ participantName: '', peerGroup: '', gender: '', phoneNumber: '', departureOption: 'main', departureNote: '', prayerRequest: '' });
@@ -27,12 +27,15 @@ export function retreatSessionScope(user: AppUser | null) { return user ? `${use
 
 // Form answers live only in this provider's memory. No URLs or device storage.
 export function RetreatDraftProvider({ children }: PropsWithChildren) {
-  const { user } = useSession();
+  const { user: sessionUser, needsKakaoProfile } = useSession();
+  // Keep a guest draft unassigned until the logged-in account finishes signup.
+  const user = needsKakaoProfile ? null : sessionUser;
   const pathname = usePathname();
   const scope = retreatSessionScope(user);
   const returnTo = authReturnTo();
   const allowResume = returnTo === '/retreats/nehemiah-winter/apply';
-  const inLoginFlow = pathname === '/retreats/nehemiah-winter/apply' || pathname === '/auth/callback' || pathname === '/auth/proof';
+  const inLoginFlow = pathname === '/retreats/nehemiah-winter/apply' || pathname === '/auth/sign-in'
+    || pathname === '/auth/callback' || pathname === '/auth/proof' || pathname === '/auth/complete-profile';
   const [state, setState] = useState(() => newState(scope));
   const visible = align(state, scope, allowResume);
   useEffect(() => {
@@ -57,7 +60,6 @@ export function RetreatDraftProvider({ children }: PropsWithChildren) {
     setView: view => setState(previous => ({ ...align(previous, scope, allowResume), view, reviewed: false })),
     setReviewed: (reviewed, eventVersion) => setState(previous => ({ ...align(previous, scope, allowResume), reviewed, reviewedEventVersion: reviewed ? eventVersion : null })),
     beginGuestLogin: () => setState(previous => ({ ...align(previous, scope, allowResume), allowGuestLogin: scope === 'guest' })),
-    cancelGuestLogin: () => setState(previous => previous.scope === scope ? { ...previous, allowGuestLogin: false } : previous),
     clear: () => setState(previous => previous.scope === scope ? newState(scope) : previous),
   };
   return <DraftContext.Provider value={value}>{children}</DraftContext.Provider>;

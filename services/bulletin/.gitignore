@@ -11,8 +11,12 @@ deployment/config.local.json
 deployment/config.free.local.json
 deployment/secrets.free.local.json
 deployment/neon.connection.local
+deployment/config.itda.free.local.json
+deployment/secrets.itda.free.local.json
+deployment/neon.itda.connection.local
 apps/api/wrangler.production.jsonc
 apps/api/wrangler.free.jsonc
+apps/api/wrangler.itda-free.jsonc
 *.dump
 *.backup
 backups/

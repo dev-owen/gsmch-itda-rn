@@ -129,9 +129,20 @@ test('PostgreSQL retreat HTTP: guest can read the fictional form content but can
   const response = await api.request('/v1/retreats/nehemiah-winter');
   assert.equal(response.status, 200);
   const data = await response.json(); assert.equal(data.retreat.isDemo, true); assert.equal(data.retreat.departureOptions.length, 4);
+  assert.deepEqual(await (await api.request('/v1/retreats/nehemiah-winter?view=home')).json(), data);
   const text = JSON.stringify(data); assert.equal(text.includes('홍길동'), false); assert.equal(text.includes('01012345678'), false); assert.equal(text.includes('개인 기도 제목'), false);
   assert.equal(data.retreat.event.memberDetails, undefined); assert.equal(data.retreat.event.retreat_answers, undefined);
   assert.equal((await api.request('/v1/me/retreats/nehemiah-winter/registration')).status, 401);
   const rejected = await api.request('/v1/retreats/nehemiah-winter/registrations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(await input()) });
   assert.equal(rejected.status, 401); assert.equal((await pool.query('SELECT * FROM registrations')).rowCount, 1);
+  await pool.query("UPDATE events SET publication_status='hidden' WHERE id=$1", [DEMO_EVENT_ID]);
+  assert.equal((await api.request('/v1/retreats/nehemiah-winter')).status, 404);
+  const home = await api.request('/v1/retreats/nehemiah-winter?view=home');
+  assert.equal(home.status, 200);
+  assert.deepEqual(await home.json(), { announcement: {
+    title: '2027 느헤미야 동계수련회',
+    slogan: 'Along·Belong·Come along',
+    meaning: '각자가 하나님을 따르고(Along), 공동체로 모여(Belong), 모두가 세상 가운데서 주님을 따르자(Come along)',
+    scriptureReference: '요 17:23',
+  } });
 }));

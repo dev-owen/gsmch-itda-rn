@@ -13,10 +13,23 @@ import { palette } from '@/theme/tokens';
 const monthDay = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short' }).format(new Date(value));
 
 export default function DongsuScreen() {
-  const resource = useResource(useCallback(() => api.getRetreat(), []));
+  const resource = useResource(useCallback(() => api.getRetreatHome(), []));
   if (resource.loading && !resource.data) return <Screen eyebrow="NEHEMIAH WINTER RETREAT" title="느동수"><LoadingState label="함께할 겨울 이야기를 불러오고 있어요" /></Screen>;
   if (resource.error || !resource.data) return <Screen eyebrow="NEHEMIAH WINTER RETREAT" title="느동수"><ErrorState message={resource.error || '수련회 안내를 불러오지 못했습니다.'} onRetry={() => void resource.reload()} /></Screen>;
-  const camp = resource.data;
+  if ('announcement' in resource.data) {
+    const { title, slogan, meaning, scriptureReference } = resource.data.announcement;
+    return <Screen title={title} refreshing={resource.loading} onRefresh={() => void resource.reload()}>
+      <Card style={styles.hero}>
+        <Text accessibilityRole="header" style={styles.theme}>{slogan}</Text>
+        <Body>{meaning}</Body>
+        <View style={styles.scriptureRow}>
+          <View style={styles.scriptureIcon}><AppIcon name="book" size={17} color={palette.forest} /></View>
+          <View style={styles.scriptureWords}><Text style={styles.reference}>주제말씀</Text><Text style={styles.scripture}>{scriptureReference}</Text></View>
+        </View>
+      </Card>
+    </Screen>;
+  }
+  const camp = resource.data.retreat;
   const apply = () => { const path = camp.registrationPath.startsWith('/retreats/') ? camp.registrationPath : '/retreats/nehemiah-winter/apply'; router.push(path as never); };
   const applyLabel = camp.isDemo ? '가상 수련회 신청하기' : `${camp.shortName} 신청하기`;
   const year = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric' }).format(new Date(camp.startsAt));

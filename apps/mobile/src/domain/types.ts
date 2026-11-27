@@ -1,4 +1,5 @@
-export type Provider = 'kakao' | 'google';
+export type MobileProvider = 'kakao' | 'apple';
+export type Provider = MobileProvider | 'google';
 export type Role = 'admin' | 'user';
 export type Gender = 'male' | 'female' | 'other';
 export type DepartureOption = 'main' | 'late' | 'car' | 'other';
@@ -26,6 +27,7 @@ export interface AppUser {
   peerGroup?: string | null;
   gender?: Gender | null;
   phoneNumber?: string | null;
+  signupCompleted?: boolean;
 }
 
 export interface EventItem {
@@ -85,6 +87,12 @@ export interface RetreatRegistrationInput extends RetreatAnswers {
 }
 export interface RetreatRegistration extends Registration {
   retreatSlug: string; answers: RetreatAnswers;
+}
+export interface RetreatAnnouncement {
+  title: string;
+  slogan: string;
+  meaning: string;
+  scriptureReference: string;
 }
 export interface RetreatDetail {
   slug: string; title: string; shortName: string; theme: string;

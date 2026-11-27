@@ -1,12 +1,14 @@
 import { createAuthClient } from 'better-auth/react';
 import { expoClient } from '@better-auth/expo/client';
 import * as Linking from 'expo-linking';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import { randomUUID } from 'expo-crypto';
 import { Platform } from 'react-native';
-import type { Provider } from '@/domain/types';
+import type { MobileProvider } from '@/domain/types';
 import { API_ORIGIN, APP_SCHEME } from './config';
+import { logApp } from './diagnostic-log';
 import { ApiError } from './errors';
-import { secureStorage } from './secure-storage';
-import { assertMobileLoginProvider } from './login-policy';
+import { removeSecureValue, secureStorage } from './secure-storage';
 
 let pendingReturnTo = '/account';
 export function authReturnTo() { return pendingReturnTo; }
@@ -48,24 +50,60 @@ export const proofAuthClient = client('itda-proof');
 export const reauthClient = client('itda-reauth');
 export type AuthClient = typeof authClient;
 
-export async function signInWith(provider: Provider, options: { proof?: boolean; returnTo?: string; client?: AuthClient } = {}) {
-  assertMobileLoginProvider(provider);
+export async function signInWith(provider: MobileProvider, options: { proof?: boolean; returnTo?: string; client?: AuthClient; privacyConsentVersion?: string } = {}) {
   pendingReturnTo = options.returnTo || '/account';
   const selected = options.client || (options.proof ? proofAuthClient : authClient);
   returnClient = selected;
-  const task = completeSignIn(selected, provider, options.proof);
+  logApp('oauth.start', { provider });
+  const task = completeSignIn(selected, provider, options.proof, options.privacyConsentVersion);
   pendingSignIn = task;
-  try { await task; } finally { if (pendingSignIn === task) pendingSignIn = null; }
+  try {
+    await task;
+    logApp(Platform.OS === 'web' ? 'oauth.redirect' : 'oauth.complete', { provider });
+  } catch (error) {
+    logApp('oauth.incomplete', { provider });
+    throw error;
+  } finally {
+    if (pendingSignIn === task) pendingSignIn = null;
+  }
 }
 
-async function completeSignIn(selected: AuthClient, provider: 'kakao', proof?: boolean) {
+async function completeSignIn(selected: AuthClient, provider: MobileProvider, proof?: boolean, privacyConsentVersion?: string) {
   const before = Platform.OS !== 'web' ? (await selected.getSession({ query: { disableCookieCache: true } })).data?.session.id : null;
-  const result = await selected.signIn.social({ provider, callbackURL: callback(proof) });
+  const additionalData = { privacyConsentVersion };
+  const result = provider === 'apple' ? await signInWithApple(selected, proof, additionalData)
+    : await selected.signIn.social({ provider, callbackURL: callback(proof), additionalData });
   if (result.error) throw new ApiError(result.error.code || 'SIGN_IN_FAILED', result.error.message || '로그인을 완료하지 못했습니다.');
   if (Platform.OS !== 'web') {
     const session = await selected.getSession({ query: { disableCookieCache: true } });
     if (!session.data || session.data.session.id === before) throw new ApiError('SIGN_IN_CANCELLED', '로그인이 취소되었거나 완료되지 않았습니다.');
   }
+}
+
+async function signInWithApple(selected: AuthClient, proof: boolean | undefined, additionalData: { privacyConsentVersion?: string }) {
+  if (Platform.OS !== 'ios' || !await AppleAuthentication.isAvailableAsync()) {
+    throw new ApiError('APPLE_SIGN_IN_UNAVAILABLE', 'Apple 로그인은 지원되는 iOS 기기에서 이용할 수 있습니다.');
+  }
+  const nonce = randomUUID();
+  const credential = await AppleAuthentication.signInAsync({ nonce, requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME] }).catch((reason: unknown) => {
+    if (typeof reason === 'object' && reason !== null && 'code' in reason && reason.code === 'ERR_REQUEST_CANCELED') {
+      throw new ApiError('SIGN_IN_CANCELLED', 'Apple 로그인을 취소했습니다.');
+    }
+    throw reason;
+  });
+  if (!credential.identityToken || !credential.authorizationCode) throw new ApiError('APPLE_PROOF_REQUIRED', 'Apple 인증을 다시 시작해 주세요.');
+  return selected.signIn.social({ provider: 'apple', callbackURL: callback(proof),
+    idToken: { token: credential.identityToken, nonce, user: { name: {
+      firstName: credential.fullName?.givenName || undefined, lastName: credential.fullName?.familyName || undefined,
+    } } },
+    additionalData: { ...additionalData, appleAuthorizationCode: credential.authorizationCode },
+  });
+}
+
+export function clearNativeAuthSessions() {
+  return Promise.all(['itda-primary', 'itda-proof', 'itda-reauth'].flatMap(prefix => [
+    removeSecureValue(`${prefix}_cookie`), removeSecureValue(`${prefix}_session_data`),
+  ]));
 }
 
 export async function signOutOf(clientToClear: AuthClient = authClient) {

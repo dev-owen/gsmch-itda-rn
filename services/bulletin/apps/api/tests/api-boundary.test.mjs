@@ -53,3 +53,15 @@ test('raw auth account mutations cannot bypass the account proof routes', async 
     assert.equal((await response.json()).code, 'ACCOUNT_OPERATION_REQUIRED');
   }
 });
+
+test('request logs correlate an auth response without including URL parameters', async (t) => {
+  const log = t.mock.method(console, 'info', () => {});
+  const response = await app.request('/api/auth/delete-user/?code=private-oauth-code', { method: 'POST' }, { ...env, ITDA_REQUEST_LOGS: '1' });
+  assert.equal(response.status, 403);
+  const requestId = response.headers.get('X-Request-Id');
+  assert.ok(requestId);
+  const [message, fields] = log.mock.calls[0].arguments;
+  assert.equal(message, 'itda_api_request');
+  assert.deepEqual(fields, { requestId, route: 'auth', method: 'POST', status: 403, durationMs: fields.durationMs });
+  assert.ok(Number.isFinite(fields.durationMs));
+});

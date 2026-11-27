@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import pg from 'pg';
+import { runWithRequestState } from '@better-auth/core/context';
 import { createAuth } from '../.test-dist/auth.js';
 
 globalThis.crypto ??= webcrypto;
@@ -18,7 +19,7 @@ async function withHook(row, run, overrides = {}) {
     auth.options.advanced = { ...auth.options.advanced, database: { ...auth.options.advanced?.database, validateSchema: false } };
     const hook = auth.options.databaseHooks.session.create.before;
     assert.equal(typeof hook, 'function');
-    await run(hook, queries);
+    await runWithRequestState(new WeakMap(), () => run(hook, queries));
   } finally { await pool.end(); }
 }
 

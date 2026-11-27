@@ -16,9 +16,22 @@ npm run typecheck
 npm run export
 ```
 
-공개 목록/상세, 내 신청, 계정 연결/통합 화면을 포함합니다. 일반 사용자는 카카오 OAuth로 로그인하며, 신청·취소·내 정보 API에는 카카오 세션이 필요합니다. 행사·성도 인증·출석 관리는 웹 관리자 대시보드에서 Google OAuth로 로그인해 이용하며, 현재는 Google 로그인 계정을 관리자로 자동 등록합니다. 앱의 기존 관리자 경로는 웹 대시보드 이용 안내를 표시합니다.
+공개 목록/상세, 내 신청, 계정 연결/통합 화면을 포함합니다. 일반 사용자는 카카오 또는 iOS의 Apple 로그인으로 접속합니다. 신청·취소·내 정보에는 로그인 세션과 현재 개인정보 수집·이용 동의가 필요합니다. 행사·성도 인증·출석 관리는 웹 관리자 대시보드에서 Google로 로그인해 이용합니다.
 
-모바일 앱의 로그인·재인증·계정 연결·통합 본인 확인은 카카오만 사용합니다. Google 로그인이나 연결·통합 본인 확인을 앱에서 시작할 수 없습니다. 기존 Google 연결 정보는 조회할 수 있으며, 일반 사용자는 카카오로 재인증해 기존 Google 연결을 해제할 수 있습니다. 관리자의 Google 연결과 앱 로그인에 필요한 카카오 연결은 유지합니다. 네이티브 OAuth는 `itda://` scheme을 사용하는 개발 빌드에서 확인해야 합니다. 앱에 OAuth 비밀키를 넣지 마세요.
+카카오 브라우저 로그인은 `itda://` scheme을 사용하는 네이티브 빌드에서 확인합니다. Apple 로그인은 iOS 앱 ID의 Sign in with Apple 활성화와 갱신된 서명이 필요합니다. 기존 이용자가 아직 동의하지 않았거나 방침 버전이 바뀌면 앱에서 다시 확인합니다. 탈퇴는 **내 계정 → 계정 삭제**에서 현재 로그인 수단으로 본인을 확인한 뒤 진행합니다. 앱에 OAuth 비밀키를 넣지 마세요.
+
+카카오 최초 가입은 이름, 성별과 또래 선택 또는 비성도 확인을 저장해야 끝납니다. 또래를 선택하면 관리자 웹의 성도 인증 요청에 표시됩니다. 이 흐름을 운영에 반영할 때는 `event-schema.sql`의 `signup_completed_at` 컬럼을 적용한 뒤 API와 앱을 배포합니다.
+
+## Android 내부 테스트
+
+`apps/mobile`에서 실행한 뒤 EAS 빌드 페이지의 **Install** 링크를 Android 폰에서 엽니다. `preview`는 운영 API에 연결하는 테스트 APK를 빌드합니다. Play Console에 올릴 AAB는 `production` 프로필을 사용합니다.
+
+```sh
+npx eas-cli@latest build --platform android --profile preview
+adb logcat -v time 'ReactNativeJS:I' '*:S'
+```
+
+로그를 볼 때 USB 디버깅 기기에서 앱의 행사 화면을 새로고침하고 `[잇다] api.response`의 `requestId`를 확인하세요. Cloudflare의 **Workers & Pages → itda-api → Observability → Logs**에서 같은 값의 `itda_api_request`를 찾을 수 있습니다. `[잇다] oauth.start`, `oauth.complete`, `oauth.incomplete`로 앱에서 로그인 진행 상태를 확인합니다.
 
 본문·입력창·탭은 플랫폼 시스템 산세리프를 사용합니다. 브랜드 등 선택한 텍스트는 `AppText`의 `tone="display"`로 명조를 사용합니다. 한글은 나눔명조를 포함하고, Tiempos Text 앱용 파일은 아직 제공되지 않아 영문 디스플레이 텍스트에 기본 셰리프를 사용합니다. 파일 추가 방법은 [글꼴 안내](assets/fonts/README.md)를 참고하세요.
 

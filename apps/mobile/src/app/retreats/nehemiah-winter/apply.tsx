@@ -1,10 +1,11 @@
 import { useCallback } from 'react';
 import { Pressable, View } from 'react-native';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { AppText as Text } from '@/components/app-text';
 import type { Gender, RetreatDetail, RetreatRegistrationInput } from '@/domain/types';
 import { api } from '@/services/api';
 import { useSession } from '@/services/session';
+import { profileCompletionRoute } from '@/services/login-destination';
 import { useAction, useResource } from '@/hooks/use-resource';
 import { useNow } from '@/hooks/use-now';
 import { useRetreatDraft, retreatSessionScope, type RetreatDraft } from '@/components/retreat-draft';
@@ -29,7 +30,7 @@ function validate(draft: RetreatDraft, camp: RetreatDetail): Omit<RetreatRegistr
 }
 
 export default function RetreatApplyScreen() {
-  const { user, loading: sessionLoading, signIn, refresh } = useSession();
+  const { user, needsKakaoProfile, loading: sessionLoading, refresh } = useSession();
   const flow = useRetreatDraft();
   const action = useAction();
   const loggedIn = !!user;
@@ -39,6 +40,7 @@ export default function RetreatApplyScreen() {
     return { camp, registration };
   }, [loggedIn]), scope);
   const now = useNow();
+  if (needsKakaoProfile) return <Redirect href={profileCompletionRoute('/retreats/nehemiah-winter/apply')} />;
   if (sessionLoading || resource.loading && !resource.data) return <Screen back title="느동수 신청"><LoadingState label="신청서 정보를 준비하고 있어요" /></Screen>;
   if (resource.error || !resource.data) return <Screen back title="느동수 신청"><ErrorState message={resource.error || '신청서를 불러오지 못했습니다.'} onRetry={() => void resource.reload()} /></Screen>;
   const { camp, registration } = resource.data;
@@ -49,11 +51,10 @@ export default function RetreatApplyScreen() {
   const status = eventStatus(camp.event, now);
   const reviewed = flow.reviewed && flow.reviewedEventVersion === camp.event.version;
   const review = () => void action.run(async () => { validate(draft, camp); flow.setView('review'); });
-  const login = () => void action.run(async () => {
+  const login = () => {
     flow.beginGuestLogin();
-    try { await signIn('kakao', '/retreats/nehemiah-winter/apply'); }
-    catch (error) { flow.cancelGuestLogin(); throw error; }
-  });
+    router.push({ pathname: '/auth/sign-in', params: { returnTo: '/retreats/nehemiah-winter/apply' } });
+  };
   const submit = () => void action.run(async () => {
     if (!user) throw new Error('최종 접수하려면 로그인해 주세요.');
     if (!reviewed) throw new Error('현재 신청 내용을 확인한 뒤 확인란을 선택해 주세요.');
@@ -84,7 +85,7 @@ export default function RetreatApplyScreen() {
       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: reviewed, disabled: action.busy }} disabled={action.busy} onPress={() => flow.setReviewed(!reviewed, camp.event.version)}><Card><Row between><View style={common.grow}><Body>신청 내용을 확인했습니다.</Body><Body muted>이 정보는 수련회 신청·출석과 현장 안내, 기도제목 전달에 사용됩니다.</Body></View><Badge label={reviewed ? '확인 완료' : '확인하기'} tone={reviewed ? 'green' : 'gold'} /></Row></Card></Pressable>
       {action.error && <Notice danger>{action.error}</Notice>}
       {!status.canApply && <Notice>현재 {status.label} 상태입니다. 신청서는 살펴볼 수 있지만 최종 접수는 할 수 없어요.</Notice>}
-      {user ? <Button label="느동수 최종 접수하기" busy={action.busy} disabled={!reviewed || !status.canApply} onPress={submit} /> : <Card><Text style={common.title}>최종 접수만 로그인해 주세요</Text><Body muted>‘계속하기’를 누르면 지금 작성한 내용은 메모리에만 두고 로그인 후 이어갑니다. 로그인한 계정의 등록 정보가 다르면 그 정보로 다시 확인하게 됩니다.</Body><Button label="카카오로 로그인하고 이어가기" variant="kakao" busy={action.busy} disabled={!reviewed || !status.canApply} onPress={login} /></Card>}
+      {user ? <Button label="느동수 최종 접수하기" busy={action.busy} disabled={!reviewed || !status.canApply} onPress={submit} /> : <Card><Text style={common.title}>최종 접수만 로그인해 주세요</Text><Body muted>‘계속하기’를 누르면 지금 작성한 내용은 메모리에만 두고 로그인 후 이어갑니다. 로그인한 계정의 등록 정보가 다르면 그 정보로 다시 확인하게 됩니다.</Body><Button label="로그인하고 이어가기" busy={action.busy} disabled={!reviewed || !status.canApply} onPress={login} /></Card>}
       <Button label="신청 내용 수정하기" variant="ghost" disabled={action.busy} onPress={() => flow.setView('edit')} />
     </>}
     <Button label="수련회 안내 다시 보기" variant="ghost" disabled={action.busy} onPress={() => router.push('/dongsu')} />

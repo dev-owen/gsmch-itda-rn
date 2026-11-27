@@ -1,0 +1,109 @@
+import { useState } from 'react';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { AppIcon } from '@/components/app-icon';
+import { AppText as Text } from '@/components/app-text';
+import { PrivacyConsentScreen } from '@/components/privacy-consent';
+import { RetreatChoice } from '@/components/retreat-ui';
+import { Body, Button, Card, Chip, ErrorState, Field, LoadingState, Notice, Row, Screen, common } from '@/components/ui';
+import { profileGenders, profilePeerGroups, requiredProfileInput, type SignupGender } from '@/domain/kakao-profile';
+import type { AppUser } from '@/domain/types';
+import { useAction } from '@/hooks/use-resource';
+import { api } from '@/services/api';
+import { safeLoginDestination } from '@/services/login-destination';
+import { useSession } from '@/services/session';
+import { palette } from '@/theme/tokens';
+
+export default function CompleteProfileScreen() {
+  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
+  const { user, needsKakaoProfile, loading, error, authErrorCode, refresh } = useSession();
+  const [completed, setCompleted] = useState<AppUser | null>(null);
+  const destination = safeLoginDestination(returnTo);
+  if (loading) return <Screen title="회원가입"><LoadingState label="계정 정보를 확인하고 있어요" /></Screen>;
+  if (authErrorCode === 'PRIVACY_CONSENT_REQUIRED') return <PrivacyConsentScreen />;
+  if (error) return <Screen title="회원가입"><ErrorState message={error} onRetry={() => void refresh()} /></Screen>;
+  if (!user) return <Redirect href={{ pathname: '/auth/sign-in', params: { returnTo: destination } }} />;
+  if (completed?.id === user.id) return <Screen title="회원가입을 축하해요!">
+    {completed.peerGroup && <Notice>{completed.isMemberVerified
+      ? '성도 인증이 완료되었어요. 내 계정에서 인증 상태를 확인할 수 있어요.'
+      : '성도 인증을 요청했어요. 인증이 완료되면 내 계정에서 안내를 확인할 수 있어요.'}</Notice>}
+    <Button label="계속하기" busy={needsKakaoProfile} onPress={() => router.replace(destination as never)} />
+  </Screen>;
+  if (!needsKakaoProfile || destination === '/account/delete') return <Redirect href={destination as never} />;
+  return <RequiredProfileForm key={user.id} user={user} onSaved={async saved => {
+    setCompleted(saved);
+    await refresh();
+  }} />;
+}
+
+function RequiredProfileForm({ user, onSaved }: { user: AppUser; onSaved: (user: AppUser) => Promise<void> }) {
+  const { signOut } = useSession();
+  const [name, setName] = useState(user.gender || user.peerGroup ? user.name : '');
+  const [gender, setGender] = useState<SignupGender | ''>(user.gender === 'male' || user.gender === 'female' ? user.gender : '');
+  const [peerGroup, setPeerGroup] = useState<string | null>(profilePeerGroups.find(option => option === user.peerGroup) ?? null);
+  const [notChurchMember, setNotChurchMember] = useState(false);
+  const [showPeerGroups, setShowPeerGroups] = useState(false);
+  const action = useAction();
+  const peerGroupDisabled = notChurchMember || action.busy;
+  const canSave = !!name.trim() && !!gender && (notChurchMember || !!peerGroup);
+  const save = () => void action.run(async () => {
+    const result = await api.completeKakaoProfile(requiredProfileInput({ name, gender, peerGroup, notChurchMember }));
+    if (result.id !== user.id) throw new Error('로그인 계정이 바뀌었어요. 다시 로그인해 주세요.');
+    await onSaved(result);
+  });
+  return <Screen title="회원가입" subtitle="행사 신청에 사용할 기본 정보를 입력해 주세요.">
+    <Card>
+      <Field label="이름" placeholder="참가에 사용할 이름" autoComplete="name"
+        value={name} onChangeText={setName} maxLength={50} editable={!action.busy} />
+      <Body>성별</Body>
+      <View accessibilityRole="radiogroup" accessibilityLabel="성별" style={common.gap}>
+        {profileGenders.map(option => <RetreatChoice key={option.value} label={option.label} selected={gender === option.value}
+          disabled={action.busy} onPress={() => setGender(option.value)} />)}
+      </View>
+      <View style={styles.field}>
+        <Body>또래</Body>
+        <Pressable accessibilityRole="button" accessibilityLabel={peerGroup && !notChurchMember ? `또래 선택, ${peerGroup}` : '또래 선택'}
+          accessibilityState={{ disabled: peerGroupDisabled, expanded: showPeerGroups }}
+          disabled={peerGroupDisabled} onPress={() => setShowPeerGroups(open => !open)}
+          style={[styles.control, peerGroupDisabled && styles.disabled]}>
+          <Text style={styles.controlText}>{notChurchMember ? '선택하지 않음' : peerGroup ?? '또래를 선택해 주세요'}</Text>
+          <View style={showPeerGroups ? styles.chevronUp : styles.chevronDown}><AppIcon name="chevron-right" size={18} /></View>
+        </Pressable>
+        {showPeerGroups && !peerGroupDisabled && <Row>
+          {profilePeerGroups.map(option => <Chip key={option} label={option} selected={option === peerGroup} onPress={() => {
+            setPeerGroup(option);
+            setShowPeerGroups(false);
+          }} />)}
+        </Row>}
+      </View>
+      <Pressable accessibilityRole="checkbox" accessibilityLabel="젊은이교회 성도가 아닙니다."
+        accessibilityState={{ checked: notChurchMember, disabled: action.busy }} disabled={action.busy}
+        onPress={() => { setNotChurchMember(value => !value); setShowPeerGroups(false); }} style={styles.checkbox}>
+        <View style={[styles.box, notChurchMember && styles.checked]}>{notChurchMember && <AppIcon name="check" size={15} color={palette.white} />}</View>
+        <Text style={styles.controlText}>젊은이교회 성도가 아닙니다.</Text>
+      </Pressable>
+      {action.error && <Notice danger>{action.error}</Notice>}
+      <Button label="회원가입 완료" onPress={save} busy={action.busy} disabled={!canSave} />
+    </Card>
+    <Button label="공개 행사 둘러보기" variant="ghost" disabled={action.busy} onPress={() => router.replace('/events')} />
+    <Button label="로그아웃" variant="ghost" disabled={action.busy} onPress={() => void action.run(async () => {
+      await signOut();
+      router.replace('/events');
+    })} />
+    <Button label="계정 삭제" variant="ghost" disabled={action.busy} onPress={() => router.push('/account/delete')} />
+  </Screen>;
+}
+
+const styles = StyleSheet.create({
+  field: { gap: 8 },
+  control: { minHeight: 52, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 1, borderColor: palette.border,
+    borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  controlText: { color: palette.ink, fontSize: 15, lineHeight: 24, flexShrink: 1 },
+  chevronUp: { transform: [{ rotate: '-90deg' }] },
+  chevronDown: { transform: [{ rotate: '90deg' }] },
+  disabled: { backgroundColor: palette.stone, opacity: 0.6 },
+  checkbox: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  box: { width: 24, height: 24, borderRadius: 6, borderWidth: 1, borderColor: palette.muted,
+    alignItems: 'center', justifyContent: 'center' },
+  checked: { backgroundColor: palette.forest, borderColor: palette.forest },
+});

@@ -1,31 +1,46 @@
 import { createContext, useCallback, useContext, useEffect, useState, type PropsWithChildren } from 'react';
 import { AppState } from 'react-native';
-import type { AppUser } from '@/domain/types';
-import { authClient, signInWith, signOutOf } from './auth';
+import type { AppUser, MobileProvider } from '@/domain/types';
+import { hasCompletedSignup } from '@/domain/kakao-profile';
+import { authClient, clearNativeAuthSessions, signInWith, signOutOf } from './auth';
 import { ApiError } from './errors';
 import { request } from './transport';
 import { createSessionRefreshGate } from './session-refresh';
 
-type Session = { user: AppUser | null; loading: boolean; error: string | null; authErrorCode: string | null; refresh(): Promise<void>;
-  signIn(provider: 'kakao', returnTo?: string): Promise<void>; signOut(): Promise<void> };
+type Identity = { user: AppUser; needsKakaoProfile: boolean };
+type Session = { user: AppUser | null; needsKakaoProfile: boolean; loading: boolean; error: string | null; authErrorCode: string | null; refresh(): Promise<void>;
+  signIn(provider: MobileProvider, returnTo: string, privacyConsentVersion?: string): Promise<void>; signOut(): Promise<void>;
+  deletedAccount: { appleManualRevocation?: boolean } | null;
+  finishAccountDeletion(result: { appleManualRevocation?: boolean }): Promise<void>; dismissAccountDeletion(): void };
 const Context = createContext<Session | null>(null);
 
+async function loadIdentity(): Promise<Identity> {
+  const result = await request<{ user: AppUser }>('/v1/me');
+  const user: AppUser = { ...result.user, status: result.user.status || 'active' };
+  if (hasCompletedSignup(user)) return { user, needsKakaoProfile: false };
+  const session = await request<{ user: { id: string }; provider: string }>('/v1/account/session', { refreshSessionOnError: false });
+  if (session.user.id !== user.id) throw new ApiError('SESSION_CHANGED', '로그인 계정이 바뀌었어요. 계정 정보를 다시 불러와 주세요.');
+  return { user, needsKakaoProfile: session.provider === 'kakao' };
+}
+
 export function SessionProvider({ children }: PropsWithChildren) {
-  const [user, setUser] = useState<AppUser | null>(null);
+  const [identity, setIdentity] = useState<Identity | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
+  const [deletedAccount, setDeletedAccount] = useState<Session['deletedAccount']>(null);
   const [refreshGate] = useState(createSessionRefreshGate);
-  const refresh = useCallback(() => refreshGate.run(() => request<{ user: AppUser }>('/v1/me'), {
-    success: data => { setUser({ ...data.user, status: data.user.status || 'active' }); setError(null); setAuthErrorCode(null); },
-    failure: reason => { setUser(null); setAuthErrorCode(reason instanceof ApiError ? reason.code : null); setError(reason instanceof ApiError && reason.status === 401 ? null : (reason as Error).message); },
+  const refresh = useCallback(() => refreshGate.run(loadIdentity, {
+    success: data => { setIdentity(data); setError(null); setAuthErrorCode(null); },
+    failure: reason => { setIdentity(null); setAuthErrorCode(reason instanceof ApiError ? reason.code : null); setError(reason instanceof ApiError && reason.status === 401 ? null : (reason as Error).message); },
     settled: () => setLoading(false),
   }), [refreshGate]);
   useEffect(() => { void Promise.resolve().then(refresh); const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); }); return () => { subscription.remove(); refreshGate.invalidate(); }; }, [refresh, refreshGate]);
   useEffect(() => { const off = authClient.$store.listen('$sessionSignal', () => { void refresh(); }); return off; }, [refresh]);
-  const signIn = useCallback(async (provider: 'kakao', returnTo?: string) => {
+  const signIn = useCallback(async (provider: MobileProvider, returnTo: string, privacyConsentVersion?: string) => {
+    setDeletedAccount(null);
     const epoch = refreshGate.beginAuthChange();
-    try { await signInWith(provider, { returnTo }); }
+    try { await signInWith(provider, { returnTo, privacyConsentVersion }); }
     catch (reason) { if (refreshGate.finishAuthChange(epoch)) setLoading(false); throw reason; }
     if (refreshGate.finishAuthChange(epoch)) await refresh();
   }, [refresh, refreshGate]);
@@ -33,9 +48,18 @@ export function SessionProvider({ children }: PropsWithChildren) {
     const epoch = refreshGate.beginAuthChange();
     try { await signOutOf(); }
     catch (reason) { if (refreshGate.finishAuthChange(epoch)) setLoading(false); throw reason; }
-    if (refreshGate.finishAuthChange(epoch)) { setUser(null); setError(null); setAuthErrorCode(null); setLoading(false); }
+    if (refreshGate.finishAuthChange(epoch)) { setIdentity(null); setError(null); setAuthErrorCode(null); setLoading(false); }
   }, [refreshGate]);
-  return <Context.Provider value={{ user, loading, error, authErrorCode, refresh, signIn, signOut }}>{children}</Context.Provider>;
+  const finishAccountDeletion = useCallback(async (result: { appleManualRevocation?: boolean }) => {
+    const epoch = refreshGate.beginAuthChange();
+    try { await clearNativeAuthSessions(); }
+    finally {
+      if (refreshGate.finishAuthChange(epoch)) { setIdentity(null); setError(null); setAuthErrorCode(null); setDeletedAccount(result); setLoading(false); }
+    }
+  }, [refreshGate]);
+  return <Context.Provider value={{ user: identity?.user ?? null, needsKakaoProfile: identity?.needsKakaoProfile ?? false,
+    loading, error, authErrorCode, refresh, signIn, signOut, deletedAccount, finishAccountDeletion,
+    dismissAccountDeletion: () => setDeletedAccount(null) }}>{children}</Context.Provider>;
 }
 
 export function useSession() { const session = useContext(Context); if (!session) throw new Error('SessionProvider가 필요합니다.'); return session; }

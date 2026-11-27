@@ -7,6 +7,8 @@ import { FeaturedEventCard } from '@/components/event-card';
 import type { EventItem } from '@/domain/types';
 import { palette } from '@/theme/tokens';
 
+const webGesture = { touchAction: 'pan-y', userSelect: 'none' } as const;
+
 /** Both swipe directions advance in the same order. No like/dislike action is recorded. */
 export function EventDeck({ events, now }: { events: EventItem[]; now: number }) {
   const [index, setIndex] = useState(0);
@@ -90,7 +92,11 @@ export function EventDeck({ events, now }: { events: EventItem[]; now: number })
         <View pointerEvents="none" accessible={false} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.backCard} />
         <View pointerEvents="none" accessible={false} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.nextCard}><FeaturedEventCard event={next} now={now} preview /></View>
       </>}
-      <Animated.View {...responder.panHandlers} style={[styles.activeCard, Platform.OS === 'web' && styles.webGesture, { transform: [{ translateX: position }, { rotate: position.interpolate({ inputRange: [-width, 0, width], outputRange: ['-9deg', '0deg', '9deg'], extrapolate: 'clamp' }) }], opacity: position.interpolate({ inputRange: [-width - 120, 0, width + 120], outputRange: [0, 1, 0], extrapolate: 'clamp' }) }]}>
+      <Animated.View {...responder.panHandlers} style={[styles.activeCard, {
+        ...(Platform.OS === 'web' ? webGesture : {}),
+        transform: [{ translateX: position }, { rotate: position.interpolate({ inputRange: [-width, 0, width], outputRange: ['-9deg', '0deg', '9deg'], extrapolate: 'clamp' }) }],
+        opacity: position.interpolate({ inputRange: [-width - 120, 0, width + 120], outputRange: [0, 1, 0], extrapolate: 'clamp' }),
+      }]}>
         <FeaturedEventCard event={current} now={now} onPress={() => { if (!suppressPress.current && !animating.current) router.push({ pathname: '/events/[id]', params: { id: current.id } }); }} />
       </Animated.View>
     </View>
@@ -107,7 +113,7 @@ const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   headingCopy: { flex: 1, gap: 4 }, title: { color: palette.ink, fontSize: 18, lineHeight: 28, fontWeight: '700', letterSpacing: -0.4 }, subtitle: { color: palette.muted, fontSize: 12, lineHeight: 20 },
   counter: { backgroundColor: palette.stone, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15 }, counterText: { color: palette.forest, fontSize: 12, lineHeight: 19, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  stack: { paddingBottom: 16 }, activeCard: { zIndex: 2 }, webGesture: { touchAction: 'pan-y', userSelect: 'none' },
+  stack: { paddingBottom: 16 }, activeCard: { zIndex: 2 },
   backCard: { position: 'absolute', top: 24, bottom: 0, left: 20, right: 20, borderRadius: 28, backgroundColor: palette.peach },
   nextCard: { position: 'absolute', top: 9, left: 9, right: 9, bottom: 8, borderRadius: 28, overflow: 'hidden', opacity: 0.7 },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 20 }, directionButton: { flexShrink: 0, width: 44, height: 44, borderRadius: 22, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, alignItems: 'center', justifyContent: 'center' }, controlCopy: { flex: 1, minWidth: 0, gap: 7, alignItems: 'center' }, dots: { flexDirection: 'row', alignItems: 'center', gap: 5 }, dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: palette.border }, activeDot: { width: 17, backgroundColor: palette.forest }, controlHint: { textAlign: 'center', color: palette.muted, fontSize: 12, lineHeight: 20 }, disabled: { opacity: 0.35 }, pressed: { opacity: 0.65 },

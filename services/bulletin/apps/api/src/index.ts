@@ -15,6 +15,7 @@ import { getBulletin, getPromotionCalendarEvents, getSiteInfo, replaceBulletin, 
 import { readImage } from './media.js';
 import { automaticContentTranslation } from './content-translation.js';
 import { publicResponseCache } from './public-cache.js';
+import { privacyPages } from './privacy.js';
 import type { AppEnv, Bindings } from './types.js';
 import { bulletinInput, dateSchema, siteInfoInput, worshipItemsComplete } from './validation.js';
 
@@ -24,9 +25,25 @@ const fail = (code: string, message: string, status: 400 | 401 | 403 | 404 | 409
   Response.json({ code, message }, { status, headers: noStore });
 const publicationError = '날짜·주제·설교와 예배 순서 담당자를 모두 입력해 주세요.';
 
+app.use('*', async (c, next) => {
+  const path = c.req.path;
+  if (c.env.ITDA_REQUEST_LOGS !== '1' || !(path.startsWith('/v1/') || path.startsWith('/api/auth/'))) return next();
+  const requestId = crypto.randomUUID();
+  const startedAt = performance.now();
+  c.set('requestId', requestId);
+  await next();
+  c.header('X-Request-Id', requestId);
+  // Use only known route groups. Paths and query strings can contain identifiers and OAuth codes.
+  const route = path.startsWith('/api/auth/') ? 'auth'
+    : /^\/v1\/(account|account-merges|admin|bulletins|events|health|me|media|retreats|site-info|sync)(?:\/|$)/.exec(path)?.[1] ?? 'other';
+  console.info('itda_api_request', { requestId, route, method: c.req.method, status: c.res.status,
+    durationMs: Math.round(performance.now() - startedAt) });
+});
+
 app.use('/api/auth/*', (c, next) => cors({ origin: authOrigins(c.env).filter((value) => /^https?:\/\//.test(value)), credentials: true })(c, next));
 app.use('/v1/*', (c, next) => cors({ origin: authOrigins(c.env).filter((value) => /^https?:\/\//.test(value)), credentials: true,
   allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Account-Operation-Token', 'expo-origin'],
+  exposeHeaders: ['X-Request-Id'],
 })(c, next));
 // CORS controls reading responses; reject untrusted browser writes before running a handler.
 // Native app requests have no Origin and still need a server-validated session.
@@ -42,6 +59,7 @@ app.use('/v1/*', async (c, next) => {
 app.use('/v1/*', automaticContentTranslation());
 // Cache hits return before opening a database pool. CORS is applied per request.
 app.use('/v1/*', publicResponseCache());
+app.route('/', privacyPages);
 
 app.use('*', async (c, next) => {
   const connectionString = c.env.HYPERDRIVE?.connectionString || c.env.DATABASE_URL;
@@ -238,7 +256,7 @@ app.onError((error, c) => {
   if (pgError.code === '23505') return fail('DUPLICATE_DATE', '이미 해당 날짜의 주보가 있습니다.', 409);
   if (pgError.code === '22P02') return fail('INVALID_ID', '요청한 항목을 찾을 수 없습니다.', 404);
   // PostgreSQL details may contain full application rows, including prayer/contact data.
-  console.error('api_request_failed', { name: error.name, code: pgError.code || 'UNKNOWN' });
+  console.error('api_request_failed', { requestId: c.get('requestId'), name: error.name, code: pgError.code || 'UNKNOWN' });
   return fail('SERVER_ERROR', '요청을 처리하지 못했습니다.', 500);
 });
 

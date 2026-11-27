@@ -12,14 +12,22 @@ export type Bindings = {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   ADMIN_REGISTRATION_MODE?: 'automatic' | 'approval';
+  ITDA_REQUEST_LOGS?: string;
   KAKAO_CLIENT_ID?: string;
   KAKAO_CLIENT_SECRET?: string;
+  KAKAO_ADMIN_KEY?: string;
+  APPLE_BUNDLE_ID?: string;
+  APPLE_TEAM_ID?: string;
+  APPLE_KEY_ID?: string;
+  APPLE_PRIVATE_KEY?: string;
+  PRIVACY_CONTACT_EMAIL?: string;
+  PRIVACY_OPERATOR_NAME?: string;
   MOBILE_APP_ORIGIN?: string;
   EXTRA_TRUSTED_ORIGINS?: string;
   BULLETIN_SOURCE_ORIGIN?: string;
 };
 
-export type AppEnv = { Bindings: Bindings; Variables: { pool: Pool; adminUserId: string } };
+export type AppEnv = { Bindings: Bindings; Variables: { pool: Pool; adminUserId: string; requestId?: string } };
 
 export type BulletinRow = {
   id: string;

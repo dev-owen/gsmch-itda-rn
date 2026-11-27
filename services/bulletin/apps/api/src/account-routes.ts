@@ -3,12 +3,15 @@ import { HTTPException } from 'hono/http-exception';
 import { z, ZodError } from 'zod';
 import { authOrigins, createAuth } from './auth.js';
 import { isAccountCallbackAllowed, isAccountOriginAllowed } from './account-security.js';
-import { getMember, requireAdmin, type AppMember } from './event-users.js';
+import { getMember, requireAdmin, requireAppMember, type AppMember } from './event-users.js';
 import { AccountError, approveMerge, cancelOperation, confirmDeletion, confirmMerge,
   prepareOperation, previewDeletion, previewMerge, proveMerge, readOperation, readRecentProof,
   unlinkLogin, verifyOperationToken } from './account-store.js';
 import type { AppEnv } from './types';
 import { memberView, type MemberRow } from './event-domain.js';
+import { isAppProvider } from './login-policy.js';
+import { PRIVACY_REQUIRED, PRIVACY_VERSION, recordPrivacyConsent } from './privacy.js';
+import { revokeAccountProviders } from './provider-credentials.js';
 
 export const accountRoutes = new Hono<AppEnv>();
 const noStore = { 'Cache-Control': 'no-store' };
@@ -30,7 +33,13 @@ function requestKey(c: Context<AppEnv>): string {
   if (!/^[A-Za-z0-9_.:-]{8,128}$/.test(value)) throw new AccountError(422, 'IDEMPOTENCY_KEY_REQUIRED', '요청 식별자를 다시 생성해 주세요.');
   return value;
 }
-async function member(c: Context<AppEnv>): Promise<AppMember> { return (await getMember(c, { required: true, fresh: true }))!; }
+async function member(c: Context<AppEnv>, allowWithoutConsent = false): Promise<AppMember> {
+  const actor = (await getMember(c, { required: true, fresh: true }))!;
+  if (!allowWithoutConsent && isAppProvider(actor.authProviderId) && !actor.privacyConsented) {
+    throw new AccountError(428, 'PRIVACY_CONSENT_REQUIRED', PRIVACY_REQUIRED);
+  }
+  return actor;
+}
 type AccountHandler = (c: Context<AppEnv>) => Promise<Response>;
 function guarded(handler: AccountHandler): AccountHandler {
   return async (c) => {
@@ -55,11 +64,23 @@ function guarded(handler: AccountHandler): AccountHandler {
   };
 }
 
-// Account linking/merge can prove a Google identity independently of Kakao app access.
 accountRoutes.get('/account/session', guarded(async (c) => {
-  const actor = await member(c);
+  const actor = await member(c, true);
+  if (isAppProvider(actor.authProviderId) && !actor.privacyConsented) {
+    return c.json({ user: { id: actor.userId }, provider: actor.authProviderId }, 200, noStore);
+  }
   const row = (await c.get('pool').query<MemberRow>('SELECT * FROM app_users WHERE user_id=$1', [actor.userId])).rows[0];
-  return c.json({ user: memberView(row) }, 200, noStore);
+  return c.json({ user: memberView(row), provider: actor.authProviderId }, 200, noStore);
+}));
+
+accountRoutes.post('/me/privacy-consent', guarded(async (c) => {
+  const actor = await requireAppMember(c);
+  const input = z.object({ version: z.string().max(20), accepted: z.literal(true) }).strict().parse(await c.req.json());
+  if (input.version !== PRIVACY_VERSION) throw new AccountError(409, 'PRIVACY_VERSION_CHANGED', '처리방침이 변경되었습니다. 최신 방침을 다시 확인해 주세요.');
+  if (!actor.privacyConsented && !await recordPrivacyConsent(c.get('pool'), actor.userId, actor.authVersion)) {
+    if (!(await requireAppMember(c)).privacyConsented) throw new AccountError(409, 'ACCOUNT_CHANGED', '계정 상태가 변경되었습니다. 다시 시도해 주세요.');
+  }
+  return c.json({ version: PRIVACY_VERSION }, 200, noStore);
 }));
 
 accountRoutes.get('/me/login-methods', guarded(async (c) => {
@@ -129,21 +150,22 @@ accountRoutes.post('/admin/account-merges/:id/approve', guarded(async (c) => {
 }));
 
 accountRoutes.post('/me/delete/prepare', guarded(async (c) => {
-  const { operation, token: operationToken } = await prepareOperation(c.get('pool'), await member(c), 'delete', requestKey(c), c.env.BETTER_AUTH_SECRET);
+  const { operation, token: operationToken } = await prepareOperation(c.get('pool'), await member(c, true), 'delete', requestKey(c), c.env.BETTER_AUTH_SECRET);
   return c.json({ id: operation.id, operationId: operation.id, operationToken, status: operation.status, expiresAt: operation.expires_at }, 201, noStore);
 }));
-const deletionPreview = guarded(async (c) => c.json(await previewDeletion(c.get('pool'), operationId(c), token(c), await member(c)), 200, noStore));
+const deletionPreview = guarded(async (c) => c.json(await previewDeletion(c.get('pool'), operationId(c), token(c), await member(c, true)), 200, noStore));
 accountRoutes.get('/me/delete/:id/preview', deletionPreview);
 accountRoutes.post('/me/delete/:id/preview', deletionPreview);
 accountRoutes.post('/me/delete/:id/confirm', guarded(async (c) => {
   const input = confirmSchema.parse(await c.req.json());
   const operation = await readOperation(c.get('pool'), operationId(c));
-  const actor = operation.status === 'completed' ? null : await member(c);
-  return c.json(await confirmDeletion(c.get('pool'), operation.id, token(c), actor, input.snapshotHash, requestKey(c)), 200, noStore);
+  const actor = operation.status === 'completed' ? null : await member(c, true);
+  return c.json(await confirmDeletion(c.get('pool'), operation.id, token(c), actor, input.snapshotHash, requestKey(c),
+    accounts => revokeAccountProviders(c.env, accounts)), 200, noStore);
 }));
 accountRoutes.get('/me/delete/:id/status', operationStatus);
 accountRoutes.post('/me/delete/:id/cancel', guarded(async (c) =>
-  c.json(await cancelOperation(c.get('pool'), operationId(c), token(c), await member(c)), 200, noStore)));
+  c.json(await cancelOperation(c.get('pool'), operationId(c), token(c), await member(c, true)), 200, noStore)));
 
 /** For the root auth catch-all: mutations must go through the guarded routes above. */
 export function protectedAuthMutation(path: string): boolean {

@@ -39,3 +39,10 @@ export const nehemiahWinterRetreat = {
   ],
   registrationPath: '/retreats/nehemiah-winter/apply',
 };
+
+export const nehemiahWinterAnnouncement = {
+  title: '2027 느헤미야 동계수련회',
+  slogan: 'Along·Belong·Come along',
+  meaning: '각자가 하나님을 따르고(Along), 공동체로 모여(Belong), 모두가 세상 가운데서 주님을 따르자(Come along)',
+  scriptureReference: '요 17:23',
+} as const;

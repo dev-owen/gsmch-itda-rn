@@ -2,12 +2,14 @@ import type { Bindings } from './types.js';
 
 type LoginEnvironment = Pick<Bindings, 'WEB_ORIGIN' | 'EXTRA_TRUSTED_ORIGINS' | 'MOBILE_APP_ORIGIN' | 'BETTER_AUTH_URL'>;
 export type LoginClient = 'mobile' | 'admin';
+export const isAppProvider = (provider: unknown): provider is 'kakao' | 'apple' => provider === 'kakao' || provider === 'apple';
 type LoginInput = {
   provider: unknown;
   callbackURL: unknown;
   errorCallbackURL?: unknown;
   newUserCallbackURL?: unknown;
   expoOrigin?: string | null;
+  appleNative?: boolean;
 };
 
 export class LoginPolicyError extends Error {
@@ -62,9 +64,11 @@ function internalAuthErrorCallback(callback: unknown, env: LoginEnvironment): bo
 export function assertLoginPolicy(input: LoginInput, env: LoginEnvironment): LoginClient {
   const client = classifyLoginCallback(input.callbackURL, env);
   if (!client) throw new LoginPolicyError(400, 'INVALID_LOGIN_CALLBACK', '로그인 후 돌아갈 화면이 올바르지 않습니다.');
-  const provider = client === 'mobile' ? 'kakao' : 'google';
-  if (input.provider !== provider) throw new LoginPolicyError(403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH',
-    client === 'mobile' ? '모바일 앱에서는 카카오로만 로그인할 수 있습니다.' : '관리자 웹에서는 Google로만 로그인할 수 있습니다.');
+  const callback = parseCallback(input.callbackURL, env)!;
+  const validProvider = client === 'admin' ? input.provider === 'google'
+    : input.provider === 'kakao' || (input.provider === 'apple' && input.appleNative && !['http:', 'https:'].includes(callback.protocol));
+  if (!validProvider) throw new LoginPolicyError(403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH',
+    client === 'mobile' ? '카카오 또는 iOS 앱의 Apple 로그인을 이용해 주세요.' : '관리자 웹에서는 Google로만 로그인할 수 있습니다.');
   for (const [kind, callback] of [['newUser', input.newUserCallbackURL], ['error', input.errorCallbackURL]] as const) {
     if (callback === undefined) continue;
     // Better Auth supplies this internal HTTP error page when a flow has no custom error callback.
@@ -76,7 +80,7 @@ export function assertLoginPolicy(input: LoginInput, env: LoginEnvironment): Log
   if (input.expoOrigin) {
     const nativeOrigin = (env.MOBILE_APP_ORIGIN || 'itda://').replace(/\/+$/, '');
     if (client !== 'mobile' || input.expoOrigin.replace(/\/+$/, '') !== nativeOrigin) {
-      throw new LoginPolicyError(403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH', '모바일 앱에서는 카카오로만 로그인할 수 있습니다.');
+      throw new LoginPolicyError(403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH', '앱의 로그인 복귀 주소를 확인해 주세요.');
     }
   }
   return client;

@@ -3,6 +3,8 @@ import { createAuth } from './auth.js';
 import { automaticAdminRegistration, registerGoogleAdmin } from './admin-registration.js';
 import type { AppEnv } from './types.js';
 import { ensureActiveMember, EventError, iso, type MemberRow } from './event-domain.js';
+import { isAppProvider } from './login-policy.js';
+import { PRIVACY_REQUIRED, PRIVACY_VERSION } from './privacy.js';
 
 export type AppMember = {
   userId: string; name: string; role: 'admin' | 'user'; isMemberVerified: boolean;
@@ -10,6 +12,7 @@ export type AppMember = {
   mergedIntoUserId: string | null; version: number; authVersion: number;
   sessionId: string; sessionCreatedAt: string;
   authProviderId: string;
+  privacyConsented: boolean;
 };
 
 /** fresh bypasses the auth cookie cache; recent OAuth proof is a separate requirement. */
@@ -49,18 +52,25 @@ export async function getMember(c: Context<AppEnv>, options: { required?: boolea
   return { userId: row.user_id, name: row.name, role: row.role, isMemberVerified: row.is_member_verified,
     memberVerificationRevokedAt: iso(row.member_verification_revoked_at), status: row.status,
     mergedIntoUserId: row.merged_into_user_id, version: row.version, authVersion,
-    sessionId: session.id, sessionCreatedAt: iso(session.createdAt)!, authProviderId: session.authProviderId || '' };
+    sessionId: session.id, sessionCreatedAt: iso(session.createdAt)!, authProviderId: session.authProviderId || '',
+    privacyConsented: row.privacy_policy_version === PRIVACY_VERSION };
 }
 
-/** Public reads may personalize only for a Kakao-authenticated app user. */
+/** Public reads may personalize for a consenting app user. */
 export async function getUser(c: Context<AppEnv>): Promise<AppMember | null> {
   const member = await getMember(c);
-  return member?.authProviderId === 'kakao' ? member : null;
+  return member && isAppProvider(member.authProviderId) && member.privacyConsented ? member : null;
+}
+
+export async function requireAppMember(c: Context<AppEnv>): Promise<AppMember> {
+  const member = (await getMember(c, { required: true }))!;
+  if (!isAppProvider(member.authProviderId)) throw new EventError(403, 'APP_LOGIN_REQUIRED', '앱에서 카카오 또는 Apple로 다시 로그인해 주세요.');
+  return member;
 }
 
 export async function requireUser(c: Context<AppEnv>): Promise<AppMember & { access: 'user' }> {
-  const member = (await getMember(c, { required: true }))!;
-  if (member.authProviderId !== 'kakao') throw new EventError(403, 'KAKAO_LOGIN_REQUIRED', '카카오로 다시 로그인해 주세요.');
+  const member = await requireAppMember(c);
+  if (!member.privacyConsented) throw new EventError(428, 'PRIVACY_CONSENT_REQUIRED', PRIVACY_REQUIRED);
   return { ...member, access: 'user' };
 }
 

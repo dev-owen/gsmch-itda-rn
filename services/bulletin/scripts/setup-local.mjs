@@ -21,7 +21,7 @@ const migrated = spawnSync(process.execPath, ['node_modules/auth/dist/index.mjs'
 if (migrated.status !== 0) process.exit(migrated.status || 1);
 const pool = new pg.Pool({ connectionString: env.DATABASE_URL });
 try {
-  for (const filename of ['schema.sql', 'event-schema.sql', 'account-schema.sql', 'event-sync-schema.sql', 'retreat-schema.sql', 'retreat-demo.sql', 'retreat-date-correction.sql']) {
+  for (const filename of ['schema.sql', 'event-schema.sql', 'account-schema.sql', 'event-sync-schema.sql', 'retreat-schema.sql', 'retreat-demo.sql', 'retreat-date-correction.sql', 'event-demo.sql']) {
     await pool.query(await readFile(new URL(`apps/api/db/${filename}`, root), 'utf8'));
   }
   console.log('Local bulletin, event and account schemas are ready. No production database was accessed.');

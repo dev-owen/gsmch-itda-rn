@@ -218,14 +218,25 @@ test('PostgreSQL: required Kakao user and Google admin login methods cannot be u
 }));
 
 test('PostgreSQL: deletion anonymizes attendance, cancels future registrations and rejects the last admin', { skip: !databaseUrl }, async () => fixture(async ({ pool, createUser, createEvent, register }) => {
-  const owner = await createUser('owner', 'google', { peerGroup: '99', gender: 'female', phoneNumber: '01012345678' });
+  const owner = await createUser('owner', 'apple', { peerGroup: '99', gender: 'female', phoneNumber: '01012345678' });
+  await pool.query("UPDATE app_users SET privacy_policy_version='1',privacy_consented_at=now() WHERE user_id='owner'");
   const future = await register('owner', await createEvent(), { answers: retreatAnswers() });
   const pastEvent = await createEvent('Past retreat');
   await pool.query("UPDATE events SET starts_at=now()-interval '2 days',ends_at=now()-interval '1 day',lifecycle_status='completed' WHERE id=$1", [pastEvent]);
   const past = await register('owner', pastEvent, { attendance: 'present', answers: retreatAnswers({ prayerRequest: 'PAST_PRIVATE_PRAYER' }) });
   const prepared = await prepareOperation(pool, owner, 'delete', randomUUID(), secret);
   const preview = await previewDeletion(pool, prepared.operation.id, prepared.token, owner);
-  await confirmDeletion(pool, prepared.operation.id, prepared.token, owner, preview.snapshotHash, randomUUID());
+  const confirmKey = randomUUID();
+  await assert.rejects(() => confirmDeletion(pool, prepared.operation.id, prepared.token, owner, preview.snapshotHash, confirmKey,
+    async () => { throw new Error('temporary provider failure'); }), { code: 'PROVIDER_REVOCATION_FAILED' });
+  assert.equal((await pool.query('SELECT COUNT(*)::integer AS count FROM "session"')).rows[0].count, 1);
+  const result = await confirmDeletion(pool, prepared.operation.id, prepared.token, owner, preview.snapshotHash, confirmKey, async (accounts) => {
+    assert.deepEqual(accounts.map(account => account.providerId), ['apple']);
+    return { appleManualRevocation: true };
+  });
+  assert.equal(result.appleManualRevocation, true);
+  assert.deepEqual(await confirmDeletion(pool, prepared.operation.id, prepared.token, null, preview.snapshotHash, confirmKey,
+    async () => { assert.fail('completed retries must not revoke again'); }), result);
   const registrations = (await pool.query('SELECT * FROM registrations')).rows;
   const registration = registrations.find((row) => row.id === future.id);
   assert.equal(registration.status, 'cancelled'); assert.equal(registration.participant_name, '탈퇴한 사용자');
@@ -233,12 +244,13 @@ test('PostgreSQL: deletion anonymizes attendance, cancels future registrations a
   const historical = registrations.find((row) => row.id === past.id);
   assert.equal(historical.status, 'confirmed'); assert.equal(historical.attendance_status, 'present');
   assert.equal(historical.participant_name, '탈퇴한 사용자'); assert.equal(historical.retreat_answers, null);
-  const profile = (await pool.query('SELECT peer_group,gender,phone_number FROM app_users WHERE user_id=$1', ['owner'])).rows[0];
-  assert.deepEqual(profile, { peer_group: null, gender: null, phone_number: null });
+  const profile = (await pool.query('SELECT peer_group,gender,phone_number,privacy_policy_version,privacy_consented_at FROM app_users WHERE user_id=$1', ['owner'])).rows[0];
+  assert.deepEqual(profile, { peer_group: null, gender: null, phone_number: null, privacy_policy_version: null, privacy_consented_at: null });
   assert.equal((await pool.query('SELECT * FROM "account"')).rowCount, 0);
   assert.match((await pool.query('SELECT email FROM "user"')).rows[0].email, /@deleted\.invalid$/);
   const admin = await createUser('only-admin', 'google', { role: 'admin' });
   const adminPrepared = await prepareOperation(pool, admin, 'delete', randomUUID(), secret);
   const adminPreview = await previewDeletion(pool, adminPrepared.operation.id, adminPrepared.token, admin);
-  await assert.rejects(() => confirmDeletion(pool, adminPrepared.operation.id, adminPrepared.token, admin, adminPreview.snapshotHash, randomUUID()), { code: 'LAST_ADMIN' });
+  await assert.rejects(() => confirmDeletion(pool, adminPrepared.operation.id, adminPrepared.token, admin, adminPreview.snapshotHash, randomUUID(),
+    async () => { assert.fail('do not revoke the last administrator'); }), { code: 'LAST_ADMIN' });
 }));

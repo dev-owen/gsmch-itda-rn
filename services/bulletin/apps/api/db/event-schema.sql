@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS app_users (
   CHECK (merged_into_user_id IS DISTINCT FROM user_id)
 );
 
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS privacy_policy_version text;
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS privacy_consented_at timestamptz;
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS signup_completed_at timestamptz;
+
 CREATE TABLE IF NOT EXISTS events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 160),

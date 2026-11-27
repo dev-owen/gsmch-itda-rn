@@ -3,6 +3,7 @@ import { transaction } from './db.js';
 import { buildMergePlan, constantTimeEqual, hashMergeSnapshot, recentProof, sha256,
   type AuthAccount, type MergeSnapshot, type MergeUser, type MergeRegistration, type MergePlan } from './account-merge.js';
 import type { AppMember } from './event-users';
+import type { RevocableAccount } from './provider-credentials';
 
 export class AccountError extends Error {
   constructor(public status: 400 | 401 | 403 | 404 | 409 | 410 | 422 | 428 | 503, public code: string, message: string) { super(message); }
@@ -245,12 +246,13 @@ export async function confirmMerge(pool: Pool, id: string, token: string, actor:
     // The account trigger takes the already-held USER locks and updates versions.
     await client.query('UPDATE "account" SET "userId"=$2,"updatedAt"=now() WHERE "userId"=$1', [plan.sourceUserId, plan.targetUserId]);
     await client.query(`UPDATE app_users SET is_member_verified=$2,member_verification_revoked_at=$3,
-      peer_group=$4,gender=$5,phone_number=$6,
+      peer_group=$4,gender=$5,phone_number=$6,signup_completed_at=COALESCE(signup_completed_at,
+        (SELECT signup_completed_at FROM app_users WHERE user_id=$7)),
       version=version+1,auth_version=auth_version+1,updated_at=now() WHERE user_id=$1`,
     [plan.targetUserId, plan.memberVerified, plan.memberVerificationRevokedAt,
-      plan.profile.peerGroup, plan.profile.gender, plan.profile.phoneNumber]);
+      plan.profile.peerGroup, plan.profile.gender, plan.profile.phoneNumber, plan.sourceUserId]);
     await client.query(`UPDATE app_users SET status='merged',merged_into_user_id=$2,name='',is_member_verified=false,
-      peer_group=NULL,gender=NULL,phone_number=NULL,
+      peer_group=NULL,gender=NULL,phone_number=NULL,signup_completed_at=NULL,
       verification_requested_at=NULL,version=version+1,auth_version=auth_version+1,updated_at=now() WHERE user_id=$1`, [plan.sourceUserId, plan.targetUserId]);
     await client.query('DELETE FROM "session" WHERE "userId"=ANY($1::text[])', [[plan.targetUserId, plan.sourceUserId]]);
     // The source identity remains a tombstone, but must not retain profile data or
@@ -277,10 +279,10 @@ export async function unlinkLogin(pool: Pool, actor: AppMember, accountId: strin
     if (!removed) throw new AccountError(404, 'LOGIN_METHOD_NOT_FOUND', '연결된 로그인 수단을 찾을 수 없습니다.');
     const remaining = snapshot.accounts.filter((account) => account.id !== accountId);
     if (!remaining.length) throw new AccountError(409, 'LAST_LOGIN_METHOD', '마지막 로그인 수단은 해제할 수 없습니다.');
-    const requiredProvider = user.role === 'admin' ? 'google' : 'kakao';
-    if (removed.providerId === requiredProvider && !remaining.some((account) => account.providerId === requiredProvider)) {
+    const required = (provider: string) => user.role === 'admin' ? provider === 'google' : provider === 'kakao' || provider === 'apple';
+    if (required(removed.providerId) && !remaining.some((account) => required(account.providerId))) {
       throw new AccountError(409, 'REQUIRED_LOGIN_METHOD', user.role === 'admin'
-        ? '관리자 로그인을 위해 Google 연결을 유지해 주세요.' : '앱 로그인을 위해 카카오 연결을 유지해 주세요.');
+        ? '관리자 로그인을 위해 Google 연결을 유지해 주세요.' : '앱 로그인을 위해 카카오나 Apple 연결을 유지해 주세요.');
     }
     if (proof.provider === removed.providerId || !remaining.some((account) => account.providerId === proof.provider)) {
       throw new AccountError(428, 'REMAINING_METHOD_PROOF_REQUIRED', '남겨 둘 로그인 수단으로 다시 로그인한 후 해제해 주세요.');
@@ -319,7 +321,8 @@ export async function previewDeletion(pool: Pool, id: string, token: string, act
   });
 }
 
-export async function confirmDeletion(pool: Pool, id: string, token: string, actor: AppMember | null, expectedHash: string, requestKey: string) {
+export async function confirmDeletion(pool: Pool, id: string, token: string, actor: AppMember | null, expectedHash: string, requestKey: string,
+  revokeProviders: (accounts: RevocableAccount[]) => Promise<{ appleManualRevocation: boolean }>) {
   return transaction(pool, async (client) => {
     const operation = await readOperation(client, id, true);
     await verifyOperationToken(operation, token);
@@ -338,6 +341,11 @@ export async function confirmDeletion(pool: Pool, id: string, token: string, act
       const admins = await client.query("SELECT count(*)::integer AS count FROM app_users WHERE role='admin' AND status='active'");
       if (admins.rows[0].count <= 1) throw new AccountError(409, 'LAST_ADMIN', '다른 관리자에게 운영을 넘긴 후 계정을 삭제해 주세요.');
     }
+    const { rows } = await client.query<RevocableAccount>(`SELECT "providerId","accountId","appleRevocationToken"
+      FROM "account" WHERE "userId"=$1 AND "providerId" IN ('kakao','apple') ORDER BY "providerId",id`, [actor.userId]);
+    let appleManualRevocation: boolean;
+    try { ({ appleManualRevocation } = await revokeProviders(rows)); }
+    catch { throw new AccountError(503, 'PROVIDER_REVOCATION_FAILED', '로그인 연결을 해제하지 못했습니다. 잠시 후 다시 시도하거나 계정 삭제 문의를 이용해 주세요.'); }
     // Preserve past attendance statistics without the participant's identifying name.
     await client.query(`UPDATE registrations r SET participant_name='탈퇴한 사용자',retreat_answers=NULL,
       status=CASE WHEN e.lifecycle_status='active' AND (e.starts_at IS NULL OR e.starts_at>now()) THEN 'cancelled' ELSE r.status END,
@@ -350,11 +358,11 @@ export async function confirmDeletion(pool: Pool, id: string, token: string, act
     await client.query(`UPDATE "user" SET name='탈퇴한 사용자',email=$2,"emailVerified"=false,image=NULL,"updatedAt"=now() WHERE id=$1`,
       [actor.userId, `${crypto.randomUUID()}@deleted.invalid`]);
     await client.query(`UPDATE app_users SET status='deleting',name='',is_member_verified=false,verification_requested_at=NULL,
-      peer_group=NULL,gender=NULL,phone_number=NULL,
+      member_verification_revoked_at=NULL,peer_group=NULL,gender=NULL,phone_number=NULL,signup_completed_at=NULL,privacy_policy_version=NULL,privacy_consented_at=NULL,
       auth_version=auth_version+1,version=version+1,updated_at=now() WHERE user_id=$1`, [actor.userId]);
-    const result = { id, status: 'completed', reauthenticationRequired: true, providerAuthorizationRevoked: false };
+    const result = { id, status: 'completed', reauthenticationRequired: true, appleManualRevocation };
     // Deletion audit deliberately records counts/IDs, not the deleted profile or names.
-    const data = { ownerProof: operation.data.ownerProof, snapshotHash: expectedHash, confirmationKey: requestKey, result,
+    const data = { snapshotHash: expectedHash, confirmationKey: requestKey, result,
       audit: { deletedUserId: actor.userId, registrationIds: snapshot.registrations.map((registration) => registration.id),
         providers: snapshot.accounts.map((account) => account.providerId) } };
     await client.query("UPDATE auth_account_operations SET status='completed',data=$2::jsonb,completed_at=now(),updated_at=now() WHERE id=$1", [id, JSON.stringify(data)]);

@@ -7,5 +7,16 @@ GOOGLE_CLIENT_SECRET=
 ADMIN_REGISTRATION_MODE=automatic
 KAKAO_CLIENT_ID=
 KAKAO_CLIENT_SECRET=
+KAKAO_ADMIN_KEY=
+
+# Native Sign in with Apple. Store the private key as a Worker secret.
+APPLE_BUNDLE_ID=com.gsmchyouth.itda
+APPLE_TEAM_ID=
+APPLE_KEY_ID=
+APPLE_PRIVATE_KEY=
+
+# Public information shown on /privacy and /account-deletion.
+PRIVACY_OPERATOR_NAME=
+PRIVACY_CONTACT_EMAIL=
 
 BULLETIN_SOURCE_ORIGIN=https://gsmch-youth-bulletin.gsmch-youth-dev.workers.dev

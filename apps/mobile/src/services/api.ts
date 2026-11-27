@@ -1,8 +1,9 @@
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
-import type { AppUser, EventFilters, EventInput, EventItem, EventSyncStatus, LoginMethod, MergePreview, Provider, Registration, RetreatDetail, RetreatRegistration, RetreatRegistrationInput, SyncResult } from '@/domain/types';
+import type { AppUser, EventFilters, EventInput, EventItem, EventSyncStatus, LoginMethod, MergePreview, MobileProvider, Provider, Registration, RetreatAnnouncement, RetreatDetail, RetreatRegistration, RetreatRegistrationInput, SyncResult } from '@/domain/types';
 import { writableEvent } from '@/domain/event-input';
-import { proofAuthClient, reauthClient, requireNativeAccountFlow, runAccountFlow, signInWith } from './auth';
+import type { KakaoSignupInput } from '@/domain/kakao-profile';
+import { authClient, proofAuthClient, reauthClient, requireNativeAccountFlow, runAccountFlow, signInWith, type AuthClient } from './auth';
 import { APP_SCHEME } from './config';
 import { ApiError } from './errors';
 import { secureStorage } from './secure-storage';
@@ -11,8 +12,10 @@ import { assertMobileLoginProvider } from './login-policy';
 export { ApiError } from './errors';
 
 type WireEvent = Omit<EventItem, 'registrationStatus' | 'registrationEnabled'> & { registrationEnabled?: boolean; registrationStatus?: string };
+type WireRetreat = Omit<RetreatDetail, 'event'> & { event: WireEvent };
 type WireRegistration = Omit<Registration, 'event'> & { event?: WireEvent; eventTitle?: string };
 type Operation = { id: string; operationToken: string; expiresAt: string; confirmKey: string };
+type DeletionResult = { status: 'completed'; appleManualRevocation?: boolean };
 type MergeWire = { id: string; status: string; snapshotHash: string; targetUserId: string; sourceUserId: string;
   users: { userId: string; name: string; role: AppUser['role']; isMemberVerified: boolean }[];
   loginMethods: { provider: string; userId: string }[]; registrationCount: number; duplicateRegistrationCount: number;
@@ -55,16 +58,14 @@ async function methods(): Promise<LoginMethod[]> {
   const data = await request<{ methods: { id: string; provider: string }[]; canUnlink: boolean }>('/v1/me/login-methods');
   return data.methods.map(item => ({ ...item, canUnlink: data.canUnlink }));
 }
-async function reauthenticate(provider?: Provider) {
-  const selected = provider ?? 'kakao';
-  assertMobileLoginProvider(selected);
+async function reauthenticate(provider?: MobileProvider, returnTo = '/account/login-methods') {
   requireNativeAccountFlow();
-  const current = (await request<{ user: AppUser }>('/v1/account/session')).user;
-  const available = await methods();
-  if (!available.some(item => item.provider === selected)) throw new ApiError('LOGIN_METHOD_REQUIRED', '현재 계정에 연결된 카카오로 본인 확인을 해 주세요.');
-  await signInWith(selected, { client: reauthClient, returnTo: '/account/login-methods' });
-  const verified = (await request<{ user: AppUser }>('/v1/account/session', { client: reauthClient })).user;
-  if (verified.id !== current.id) throw new ApiError('WRONG_ACCOUNT', '현재 사용 중인 계정과 다른 계정입니다. 연결된 계정으로 다시 본인 확인을 해 주세요.');
+  const current = await request<{ user: { id: string }; provider: string }>('/v1/account/session');
+  const selected = provider ?? current.provider;
+  if (selected !== 'kakao' && selected !== 'apple') throw new ApiError('LOGIN_METHOD_REQUIRED', '현재 계정에 연결된 로그인 수단으로 본인 확인을 해 주세요.');
+  await signInWith(selected, { client: reauthClient, returnTo });
+  const verified = await request<{ user: { id: string } }>('/v1/account/session', { client: reauthClient });
+  if (verified.user.id !== current.user.id) throw new ApiError('WRONG_ACCOUNT', '현재 사용 중인 계정과 다른 계정입니다. 연결된 계정으로 다시 본인 확인을 해 주세요.');
   return reauthClient;
 }
 function mergeView(wire: MergeWire, operation: Operation): MergePreview {
@@ -125,9 +126,17 @@ export const api = {
   async cancelRegistration(id: string, expectedVersion: number) { return registration((await request<{ registration: WireRegistration }>(`/v1/me/registrations/${pathId(id)}`, { method: 'DELETE', body: json({ expectedVersion }) })).registration); },
   async updateRegistrationName(id: string, participantName: string, expectedVersion: number) { return registration((await request<{ registration: WireRegistration }>(`/v1/me/registrations/${pathId(id)}`, { method: 'PATCH', body: json({ participantName, expectedVersion }) })).registration); },
   async updateProfile(input: { name: string; peerGroup?: string | null; gender?: AppUser['gender']; phoneNumber?: string | null }) { return user((await request<{ user: AppUser }>('/v1/me', { method: 'PATCH', body: json(input) })).user); },
+  async completeKakaoProfile(input: KakaoSignupInput) {
+    return user((await request<{ user: AppUser }>('/v1/me/complete-profile', { method: 'POST', body: json(input) })).user);
+  },
   async getRetreat(): Promise<RetreatDetail> {
-    const { retreat } = await request<{ retreat: Omit<RetreatDetail, 'event'> & { event: WireEvent } }>('/v1/retreats/nehemiah-winter');
+    const { retreat } = await request<{ retreat: WireRetreat }>('/v1/retreats/nehemiah-winter');
     return { ...retreat, event: event(retreat.event) };
+  },
+  async getRetreatHome(): Promise<{ announcement: RetreatAnnouncement } | { retreat: RetreatDetail }> {
+    const data = await request<{ announcement: RetreatAnnouncement } | { retreat: WireRetreat }>('/v1/retreats/nehemiah-winter?view=home');
+    if ('announcement' in data) return data;
+    return { retreat: { ...data.retreat, event: event(data.retreat.event) } };
   },
   async getMyRetreatRegistration(): Promise<RetreatRegistration | null> {
     const data = await request<{ registration: (WireRegistration & { retreatSlug: string; answers: RetreatRegistration['answers'] }) | null }>('/v1/me/retreats/nehemiah-winter/registration');
@@ -149,8 +158,7 @@ export const api = {
     if (!after.some(item => item.provider === provider)) throw new ApiError('LINK_NOT_COMPLETED', '연결이 완료되지 않았습니다. 이미 별도 계정이 있다면 계정 통합을 이용해 주세요.');
     });
   },
-  async unlinkLoginMethod(id: string, providerToKeep: Provider) {
-    assertMobileLoginProvider(providerToKeep);
+  async unlinkLoginMethod(id: string, providerToKeep: MobileProvider) {
     return runAccountFlow(async () => {
     const client = await reauthenticate(providerToKeep);
     await request(`/v1/me/login-methods/${pathId(id)}/unlink`, { method: 'POST', body: '{}', client });
@@ -224,17 +232,30 @@ export const api = {
     return registration((await request<{ registration: WireRegistration }>(`/v1/admin/events/${pathId(eventId)}/registrations/${pathId(id)}/attendance`, { method: 'PATCH', body: json({ attendanceStatus, expectedVersion }) })).registration);
   },
   async deleteAccount() {
-    return runAccountFlow(async () => {
-    const client = await reauthenticate();
-    const prepared = await request<{ id: string; operationToken: string; expiresAt: string }>('/v1/me/delete/prepare', { method: 'POST', body: '{}', client, headers: { 'Idempotency-Key': Crypto.randomUUID() } });
-    const operation: Operation = { ...prepared, confirmKey: Crypto.randomUUID() }; await saveOperation(operation);
-    const preview = await request<{ snapshotHash: string }>(`/v1/me/delete/${pathId(operation.id)}/preview`, { client, headers: headers(operation) });
-    try { await request(`/v1/me/delete/${pathId(operation.id)}/confirm`, { method: 'POST', client, body: json({ snapshotHash: preview.snapshotHash, confirmed: true }), headers: headers(operation, true) }); }
-    catch (reason) {
-      if (!(reason instanceof ApiError) || reason.code !== 'NETWORK_ERROR') throw reason;
-      const state = await request<{ status: string }>(`/v1/me/delete/${pathId(operation.id)}/status`, { headers: headers(operation) });
-      if (state.status !== 'completed') throw reason;
-    }
+    return runAccountFlow(async (): Promise<DeletionResult> => {
+      requireNativeAccountFlow();
+      let client = authClient;
+      const prepareKey = Crypto.randomUUID();
+      const prepare = (proofClient: AuthClient) => request<Omit<Operation, 'confirmKey'>>('/v1/me/delete/prepare', {
+        method: 'POST', body: '{}', client: proofClient, headers: { 'Idempotency-Key': prepareKey },
+      });
+      const prepared = await prepare(client).catch(async (reason: unknown) => {
+        if (!(reason instanceof ApiError) || !['RECENT_LOGIN_REQUIRED', 'OAUTH_PROOF_REQUIRED'].includes(reason.code)) throw reason;
+        client = await reauthenticate(undefined, '/account/delete');
+        return prepare(client);
+      });
+      const operation = { ...prepared, confirmKey: Crypto.randomUUID() };
+      const path = `/v1/me/delete/${pathId(operation.id)}`;
+      const preview = await request<{ snapshotHash: string }>(`${path}/preview`, { client, headers: headers(operation) });
+      try {
+        return await request<DeletionResult>(`${path}/confirm`, { method: 'POST', client, headers: headers(operation, true),
+          body: json({ snapshotHash: preview.snapshotHash, confirmed: true }) });
+      } catch (reason) {
+        if (!(reason instanceof ApiError) || reason.code !== 'NETWORK_ERROR') throw reason;
+        const state = await request<{ status: string; result?: DeletionResult }>(`${path}/status`, { headers: headers(operation) });
+        if (state.status !== 'completed' || !state.result) throw reason;
+        return state.result;
+      }
     });
   },
 };

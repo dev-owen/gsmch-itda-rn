@@ -22,3 +22,13 @@ export const profilePatchInput = z.object({
   peerGroup: peerGroupInput.nullable().optional(), gender: genderInput.nullable().optional(),
   phoneNumber: phoneNumberInput.nullable().optional(),
 }).strict().refine(value => Object.keys(value).length > 0, '변경할 정보를 입력해 주세요.');
+
+const signupPeerGroup = /^(?:(?:9[3-9]|0[0-8])또래|사역자|기타)$/;
+export const kakaoSignupInput = z.object({
+  name: z.string().trim().min(1, '이름을 입력해 주세요.').max(50).transform(value => value.normalize('NFC')),
+  gender: z.enum(['male', 'female'], { error: '남자 또는 여자를 선택해 주세요.' }),
+  notChurchMember: z.boolean(),
+  peerGroup: z.string().regex(signupPeerGroup, '목록에서 또래를 선택해 주세요.').nullable(),
+}).strict().refine(value => value.notChurchMember === (value.peerGroup === null), {
+  path: ['peerGroup'], message: '또래 또는 젊은이교회 성도가 아님을 선택해 주세요.',
+});

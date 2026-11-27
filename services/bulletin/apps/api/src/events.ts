@@ -6,6 +6,7 @@ import type { AppEnv } from './types.js';
 import { transaction } from './db.js';
 import { getUser, requireUser, requireAdmin, type AppMember } from './event-users.js';
 import { adminMemberSelect, adminMemberView, findAdminMember, updateAdminMemberProfile, type AdminMemberRow } from './admin-members.js';
+import { kakaoSignupInput } from './retreat-validation.js';
 import { adminEvent, attendanceInput, cancelRegistration, cancellationInput, correctParticipantName, ensureActiveMember,
   eventInput, EventError, lockMembers, memberEvent, memberView, nameInput, publicEvent, registerForEvent,
   registrationInput, registrationView, setAttendance, versionInput, type EventInput, type EventRow,
@@ -77,6 +78,21 @@ eventRoutes.get('/me', async (c) => {
 eventRoutes.patch('/me', async (c) => {
   const member = await requireUser(c);
   const row = await updateMemberProfile(c.get('pool'), member, await c.req.json());
+  return c.json({ user: memberView(row) }, 200, noStore);
+});
+eventRoutes.post('/me/complete-profile', async (c) => {
+  const member = await requireUser(c);
+  if (member.authProviderId !== 'kakao') throw new EventError(403, 'KAKAO_LOGIN_REQUIRED', '카카오 계정으로 로그인해 주세요.');
+  const input = kakaoSignupInput.parse(await c.req.json());
+  const row = await transaction(c.get('pool'), async (client) => {
+    const current = ensureActiveMember((await lockMembers(client, [member.userId]))[0], member);
+    if (current.signup_completed_at) return current;
+    return (await client.query<MemberRow>(`UPDATE app_users SET name=$2,gender=$3,peer_group=$4,signup_completed_at=now(),
+      verification_requested_at=CASE WHEN $4::text IS NOT NULL AND NOT is_member_verified
+        THEN COALESCE(verification_requested_at,now()) ELSE verification_requested_at END,
+      version=version+1,updated_at=now() WHERE user_id=$1 RETURNING *`,
+    [member.userId, input.name, input.gender, input.peerGroup])).rows[0];
+  });
   return c.json({ user: memberView(row) }, 200, noStore);
 });
 eventRoutes.post('/me/member-verification', async (c) => {

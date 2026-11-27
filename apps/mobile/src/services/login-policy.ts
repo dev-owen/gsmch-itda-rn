@@ -3,12 +3,12 @@ export class MobileLoginProviderError extends Error {
   readonly status = 403;
 
   constructor() {
-    super('모바일 앱에서는 카카오로만 로그인할 수 있습니다. Google 로그인은 PC 관리자 웹을 이용해 주세요.');
+    super('이 계정 작업에서는 카카오 계정을 선택해 주세요.');
     this.name = 'MobileLoginProviderError';
   }
 }
 
-/** Shared by primary login and every account proof/link entry point. */
+/** Existing account-link and secondary account selection use the Kakao browser flow. */
 export function assertMobileLoginProvider(provider: unknown): asserts provider is 'kakao' {
   if (provider !== 'kakao') throw new MobileLoginProviderError();
 }

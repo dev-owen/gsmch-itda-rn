@@ -1,0 +1,48 @@
+{
+  "cli": {
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "testflight": {
+      "distribution": "store",
+      "environment": "preview",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://itda-api.gsmch-youth-dev.workers.dev"
+      },
+      "ios": {
+        "image": "sdk-58"
+      }
+    },
+    "preview": {
+      "extends": "production",
+      "distribution": "internal",
+      "environment": "preview",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://itda-api.gsmch-youth-dev.workers.dev",
+        "EXPO_PUBLIC_ENABLE_APP_LOGS": "1"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "production": {
+      "distribution": "store",
+      "environment": "production",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://itda-api.gsmch-youth-dev.workers.dev"
+      },
+      "android": {
+        "buildType": "app-bundle",
+        "image": "sdk-58"
+      }
+    }
+  },
+  "submit": {
+    "testflight": {
+      "ios": {}
+    }
+  }
+}
