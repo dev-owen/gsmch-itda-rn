@@ -16,7 +16,7 @@ export class EventError extends HTTPException {
 }
 
 export type MemberRow = {
-  user_id: string; name: string; role: 'admin' | 'user'; is_member_verified: boolean;
+  user_id: string; name: string; role: 'admin' | 'leader' | 'user'; is_member_verified: boolean;
   member_verification_revoked_at: Date | string | null; verification_requested_at: Date | string | null;
   status: 'active' | 'merged' | 'deleting'; merged_into_user_id: string | null; version: number; auth_version: number;
   peer_group?: string | null; gender?: Gender | null; phone_number?: string | null;

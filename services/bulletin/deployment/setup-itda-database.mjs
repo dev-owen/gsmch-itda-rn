@@ -25,7 +25,7 @@ const client = new pg.Client({ connectionString: databaseUrl });
 await client.connect();
 try {
   await client.query('BEGIN');
-  for (const name of ['schema.sql', 'event-schema.sql', 'account-schema.sql', 'event-sync-schema.sql', 'retreat-schema.sql']) {
+  for (const name of ['schema.sql', 'event-schema.sql', 'account-schema.sql', 'event-sync-schema.sql', 'retreat-schema.sql', 'team-news-schema.sql']) {
     await client.query(await readFile(new URL(`apps/api/db/${name}`, root), 'utf8'));
   }
   await client.query('COMMIT');

@@ -7,14 +7,15 @@ import { router } from 'expo-router';
 import { AppText as Text } from '@/components/app-text';
 import { AppIcon } from '@/components/app-icon';
 import { FeaturedEventCard } from '@/components/event-card';
-import type { EventItem } from '@/domain/types';
+import { FeaturedNewsCard } from '@/components/team-news-card';
+import type { HomeItem } from '@/domain/types';
 import { palette } from '@/theme/tokens';
 
 const cardGap = 8;
 type SwipeDirection = -1 | 1;
 
 function DeckCard({ event, now, page, preview, width, progress, direction, onPress }: {
-  event: EventItem; now: number; page: number; preview: boolean; onPress?: () => void;
+  event: HomeItem; now: number; page: number; preview: boolean; onPress?: () => void;
   width: SharedValue<number>; progress: SharedValue<number>; direction: SharedValue<SwipeDirection>;
 }) {
   const motion = useAnimatedStyle(() => {
@@ -28,12 +29,14 @@ function DeckCard({ event, now, page, preview, width, progress, direction, onPre
   return <Animated.View pointerEvents={preview ? 'none' : 'auto'} aria-hidden={preview}
     accessibilityElementsHidden={preview} importantForAccessibility={preview ? 'no-hide-descendants' : 'auto'}
     style={[styles.card, preview && styles.incomingCard, motion]}>
-    <FeaturedEventCard event={event} now={now} preview={preview} onPress={onPress} />
+    {'contact' in event
+      ? <FeaturedNewsCard news={event} preview={preview} onPress={onPress} />
+      : <FeaturedEventCard event={event} now={now} preview={preview} onPress={onPress} />}
   </Animated.View>;
 }
 
 /** Both swipe directions advance in the same order. No like/dislike action is recorded. */
-export function EventDeck({ events, now }: { events: EventItem[]; now: number }) {
+export function EventDeck({ events, now }: { events: HomeItem[]; now: number }) {
   const [index, setIndex] = useState(0);
   const width = useSharedValue(0);
   const progress = useSharedValue(0);
@@ -101,7 +104,8 @@ export function EventDeck({ events, now }: { events: EventItem[]; now: number })
       <View style={styles.viewport} onLayout={event => width.set(event.nativeEvent.layout.width)}>
         <DeckCard key={index} event={current} now={now} page={index} preview={false} width={width} progress={progress} direction={direction}
           onPress={() => {
-            if (!dragging.get() && !settling.get()) router.push({ pathname: '/events/[id]', params: { id: current.id } });
+            if (dragging.get() || settling.get()) return;
+            router.push({ pathname: 'contact' in current ? '/news/[id]' : '/events/[id]', params: { id: current.id } });
           }} />
         {hasNext && <DeckCard key={index + 1} event={next} now={now} page={index + 1} preview width={width} progress={progress} direction={direction} />}
       </View>

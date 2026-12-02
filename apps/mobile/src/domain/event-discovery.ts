@@ -1,4 +1,4 @@
-import type { EventItem } from './types';
+import type { HomeItem } from './types';
 
 export type EventPeriod = 'week' | 'all' | 'past';
 export interface EventDiscoveryFilters { period: EventPeriod; category: string; query: string }
@@ -17,19 +17,19 @@ function timestamp(value: string | null) {
   return Number.isFinite(time) ? time : null;
 }
 
-function eventEnd(event: EventItem) {
+function eventEnd(event: HomeItem) {
   const time = timestamp(event.endsAt) ?? timestamp(event.startsAt);
   if (time === null) return null;
   // An all-day event remains current through the last displayed calendar day.
   return event.allDay ? seoulDayStart(time) + dayMs - 1 : time;
 }
 
-export function isPastEvent(event: EventItem, now: number) {
+export function isPastEvent(event: HomeItem, now: number) {
   const end = eventEnd(event);
-  return event.lifecycleStatus === 'completed' || (end !== null && end < now);
+  return ('lifecycleStatus' in event && event.lifecycleStatus === 'completed') || (end !== null && end < now);
 }
 
-function byStart(a: EventItem, b: EventItem, direction: 1 | -1 = 1) {
+function byStart(a: HomeItem, b: HomeItem, direction: 1 | -1 = 1) {
   const startA = timestamp(a.startsAt);
   const startB = timestamp(b.startsAt);
   if (startA === null) return startB === null ? 0 : 1;
@@ -37,18 +37,18 @@ function byStart(a: EventItem, b: EventItem, direction: 1 | -1 = 1) {
   return (startA - startB) * direction;
 }
 
-export function upcomingEvents(events: readonly EventItem[], now: number) {
+export function upcomingEvents<T extends HomeItem>(events: readonly T[], now: number) {
   return events.filter(event => !isPastEvent(event, now)).sort(byStart);
 }
 
 /** Week is today plus six Seoul calendar days. All also includes undated news. */
-export function filterEvents(events: readonly EventItem[], filters: EventDiscoveryFilters, now: number) {
+export function filterEvents<T extends HomeItem>(events: readonly T[], filters: EventDiscoveryFilters, now: number) {
   const query = filters.query.trim().toLocaleLowerCase('ko-KR');
   const weekStart = seoulDayStart(now);
   const weekEnd = weekStart + 7 * dayMs;
   const matching = events.filter(event => {
     const past = isPastEvent(event, now);
-    if (filters.period === 'past' ? !past : past) return false;
+    if (filters.period === 'past' ? !past : past && (filters.period === 'week' || !query)) return false;
     if (filters.period === 'week') {
       const start = timestamp(event.startsAt);
       const end = eventEnd(event);
@@ -56,7 +56,7 @@ export function filterEvents(events: readonly EventItem[], filters: EventDiscove
     }
     if (filters.category !== '전체' && event.category !== filters.category) return false;
     const category = event.category === 'event' ? '행사' : event.category === 'recruitment' ? '모집' : event.category;
-    return !query || [event.title, category, event.description, event.location, event.target]
+    return !query || [event.title, category, event.description, ...('contact' in event ? [event.contact] : [event.location, event.target])]
       .join(' ').toLocaleLowerCase('ko-KR').includes(query);
   });
   return matching.sort(filters.period === 'past' ? (a, b) => byStart(a, b, -1) : byStart);

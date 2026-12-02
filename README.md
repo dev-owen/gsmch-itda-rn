@@ -57,7 +57,7 @@ Google 로그인은 현재 관리자 자동 등록에 사용합니다. 성도 �
 
 ## 관리자 웹
 
-`services/bulletin`에서 `npm run dev:itda`와 `npm run dev:web`을 각각 실행한 뒤 `http://localhost:5173/admin`에 접속합니다. Google 계정으로 로그인하면 관리자로 자동 등록되어 동계수련회 접수 현황·검색·출석·신청 취소·CSV 다운로드와 회원 기본 정보·성도 인증·신청 내역을 관리합니다. 기존 주보 관리도 같은 메뉴에서 이용합니다. [관리자 웹 안내](services/bulletin/docs/itda-admin.md)
+`services/bulletin`에서 `npm run dev:itda`와 `npm run dev:web`을 각각 실행한 뒤 `http://localhost:5173/admin`에 접속합니다. Google 계정으로 로그인하면 관리자로 자동 등록되어 동계수련회 접수 현황·검색·출석·신청 취소·CSV 다운로드와 회원 기본 정보·성도 인증·신청 내역을 관리합니다. 리더는 앱 홈에 공개할 팀 소식을 작성하고 본인이 작성한 소식을 수정하거나 삭제할 수 있습니다. 기존 주보 관리도 같은 메뉴에서 이용합니다. [관리자 웹 안내](services/bulletin/docs/itda-admin.md)
 
 ## 느동수 체험
 
@@ -82,7 +82,7 @@ npx tsc --noEmit
 npx expo export --platform all
 ```
 
-운영 반영 전 DB 백업 후 Better Auth 마이그레이션과 `schema.sql` → `event-schema.sql` → `account-schema.sql` → `event-sync-schema.sql` → `retreat-schema.sql`을 순서대로 적용합니다. 기존 DB에도 동의 기록과 Apple 연결 해제 토큰을 위한 `event-schema.sql` 및 `account-schema.sql`의 변경을 적용합니다. `retreat-demo.sql`은 로컬 체험용 데이터입니다. 실제 OAuth 공급자 설정, iOS/Android 개발 빌드와 실기기 검증은 별도로 필요합니다.
+운영 반영 전 DB 백업 후 Better Auth 마이그레이션과 `schema.sql` → `event-schema.sql` → `account-schema.sql` → `event-sync-schema.sql` → `retreat-schema.sql` → `team-news-schema.sql`을 순서대로 적용합니다. 기존 DB에도 동의 기록과 Apple 연결 해제 토큰을 위한 `event-schema.sql` 및 `account-schema.sql`의 변경을 적용합니다. `retreat-demo.sql`은 로컬 체험용 데이터입니다. 실제 OAuth 공급자 설정, iOS/Android 개발 빌드와 실기기 검증은 별도로 필요합니다.
 
 현재 검증 결과(2026-11-13): 서버 154개 테스트 통과(실제 PostgreSQL 통합 검사 포함, 생략 0), 모바일 입력 계약·계정 전환 테스트 6개 통과, 타입 검사·Lint·iOS/Android/웹 번들 생성 통과. 카카오·Google 실계정 로그인과 실기기 테스트는 공급자 설정 후 확인합니다.
 

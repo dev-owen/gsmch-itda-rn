@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight, Eye, ImagePlus, LogOut, Plus, Save, Settings2, ShieldCheck, Snowflake, Trash2, UploadCloud, UsersRound, X } from 'lucide-react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight, Eye, ImagePlus, LogOut, Newspaper, Plus, Save, Settings2, ShieldCheck, Snowflake, Trash2, UploadCloud, UsersRound, X } from 'lucide-react';
 import { api, authClient, coverUrl, json, shortDate, showToast, type Bulletin, type BulletinInput, type BulletinListItem, type CalendarEvent, type ChurchEvent, type SiteInfo } from './lib';
 import { BulletinContent } from './public';
 import { normalizeSiteInfo } from './church-info';
@@ -12,6 +12,7 @@ import { WorshipEditor } from './worship-editor';
 import { normalizeWorshipItems, syncSermonFields } from './worship';
 import { RetreatAdminPage } from './retreat-admin';
 import { UsersAdminPage } from './users-admin';
+import { NewsAdminPage } from './news-admin';
 import { ADMIN_AUTH_REQUIRED, adminAuthStatus, type AdminAuthStatus } from './admin-auth';
 import './itda-admin.css';
 import './editor-actions.css';
@@ -21,6 +22,7 @@ function ErrorNote({ text }: { text: string }) { return text ? <div className="f
 
 export function AdminPage() {
   const [status, setStatus] = useState<AdminStatus>('checking');
+  const [role, setRole] = useState<'admin' | 'leader'>('admin');
   const [error, setError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [authAttempt, setAuthAttempt] = useState(0);
@@ -29,7 +31,7 @@ export function AdminPage() {
   const oauthError = new URLSearchParams(location.search).has('error') ? 'Google 로그인이 취소되었거나 완료되지 않았습니다. 다시 로그인해 주세요.' : '';
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = '잇다 어드민 · 동계수련회와 회원 관리';
+    document.title = '잇다 어드민';
     return () => { document.title = previousTitle; };
   }, []);
   useEffect(() => {
@@ -42,7 +44,9 @@ export function AdminPage() {
   }, []);
   useEffect(() => {
     let active = true;
-    api<{ userId: string }>('/v1/admin/me').then(() => { if (active) setStatus('ready'); }).catch((reason) => {
+    api<{ role: 'admin' | 'leader' }>('/v1/admin/access').then(({ role }) => {
+      if (active) { setRole(role); setStatus('ready'); }
+    }).catch((reason) => {
       if (!active) return;
       const next = adminAuthStatus(reason);
       if (next) setStatus(next);
@@ -74,19 +78,25 @@ export function AdminPage() {
     finally { setAuthBusy(false); }
   }
   if (status !== 'ready') return <div className="admin-auth-screen"><Link to="/" className="auth-home"><ArrowLeft size={17} /> 주보로 돌아가기</Link><div className="auth-card"><span className="auth-emblem"><Snowflake size={27} /></span><span className="eyebrow dark">ITDA ADMIN</span><h1>잇다 어드민</h1>
-    {status === 'checking' ? <p role="status">관리자 권한을 확인하고 있습니다.</p> : status === 'login' || status === 'google-login' ? <><p>{status === 'google-login' ? '관리자 기능은 Google 로그인이 필요합니다. 기존 로그인을 해제한 뒤 Google 계정으로 로그인해 주세요.' : <>동계수련회 접수와 회원 정보를 한곳에서 관리합니다.<br />Google 계정으로 로그인해 주세요.</>}</p><button className="primary-button full" disabled={authBusy} onClick={signIn}>{authBusy ? '로그인 연결 중…' : 'Google로 로그인'} <ArrowRight size={17} /></button><p className="auth-footnote">Google 계정으로 관리자 대시보드를 이용합니다.</p></> : status === 'forbidden' ? <><p>로그인한 계정에 관리자 권한이 없습니다.<br />배포 관리자에게 계정 승인을 요청해 주세요.</p><button className="secondary-button full" disabled={authBusy} onClick={signOut}>다른 계정으로 로그인</button></> : <><p>관리자 서버에 연결하지 못했습니다.</p><button className="secondary-button full" onClick={() => { setError(''); setStatus('checking'); setAuthAttempt(value => value + 1); }}>다시 연결</button></>}
+    {status === 'checking' ? <p role="status">관리자 권한을 확인하고 있습니다.</p> : status === 'login' || status === 'google-login' ? <><p>{status === 'google-login' ? '관리자 기능은 Google 로그인이 필요합니다. 기존 로그인을 해제한 뒤 Google 계정으로 로그인해 주세요.' : <>교회 소식과 행사를 관리합니다.<br />Google 계정으로 로그인해 주세요.</>}</p><button className="primary-button full" disabled={authBusy} onClick={signIn}>{authBusy ? '로그인 연결 중…' : 'Google로 로그인'} <ArrowRight size={17} /></button><p className="auth-footnote">Google 계정으로 관리자 대시보드를 이용합니다.</p></> : status === 'forbidden' ? <><p>로그인한 계정에 관리자 또는 리더 권한이 없습니다.<br />배포 관리자에게 계정 승인을 요청해 주세요.</p><button className="secondary-button full" disabled={authBusy} onClick={signOut}>다른 계정으로 로그인</button></> : <><p>관리자 서버에 연결하지 못했습니다.</p><button className="secondary-button full" onClick={() => { setError(''); setStatus('checking'); setAuthAttempt(value => value + 1); }}>다시 연결</button></>}
     <ErrorNote text={error || oauthError} /></div></div>;
   const path = location.pathname;
+  const isLeader = role === 'leader';
+  const isNews = path === '/admin/news' || path === '/admin/news/';
+  const home = isLeader ? '/admin/news' : '/admin';
+  if (isLeader && !isNews) return <Navigate to={home} replace />;
+  const newsMenu = { to: '/admin/news', label: '앱 소식 관리', Icon: Newspaper, active: isNews };
   const isRetreat = path === '/admin' || path === '/admin/' || path === '/admin/retreats';
-  const menu = [
+  const menu = isLeader ? [newsMenu] : [
     { to: '/admin/retreats', label: '동계수련회 접수', Icon: Snowflake, active: isRetreat },
     { to: '/admin/users', label: '회원 관리', Icon: UsersRound, active: path === '/admin/users' },
+    newsMenu,
     { to: '/admin/bulletins', label: '주보 목록', Icon: CalendarDays, active: path.startsWith('/admin/bulletins') },
     { to: '/admin/site-info', label: '교회 안내', Icon: Settings2, active: path === '/admin/site-info' },
   ];
-  return <div className="admin-shell itda-admin-shell"><aside className="admin-sidebar"><Link to="/admin" className="admin-brand"><span><Snowflake size={20} /></span><div><strong>잇다 어드민</strong><small>선한목자 젊은이교회</small></div></Link><nav aria-label="관리자 메뉴"><span className="admin-nav-section">ITDA MANAGEMENT</span>{menu.map(({ to, label, Icon, active }, index) => <span key={to}>{index === 2 && <span className="admin-nav-section" style={{ display: 'block', marginBottom: 10 }}>CHURCH CONTENTS</span>}<Link className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} to={to}><Icon size={18} /> {label}</Link></span>)}</nav><div className="admin-sidebar-bottom"><Link to="/"><Eye size={17} /> 공개 주보 보기</Link><button disabled={authBusy} onClick={signOut}><LogOut size={17} /> {authBusy ? '로그아웃 중…' : '로그아웃'}</button></div></aside>
-    <main className="admin-main"><div className="admin-topbar"><Link to="/admin" className="admin-mobile-brand">✦ <strong>잇다 어드민</strong></Link><span>선한목자 젊은이교회 <span aria-hidden="true"> / </span> {menu.find(item => item.active)?.label || '관리자'}</span><div className="itda-topbar-label"><ShieldCheck size={15} /> 관리자</div></div><nav className="admin-mobile-nav" aria-label="모바일 관리자 메뉴">{menu.map(({ to, label, active }) => <Link key={to} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} to={to}>{label}</Link>)}<button disabled={authBusy} onClick={signOut}>로그아웃</button></nav>
-      {isRetreat ? <RetreatAdminPage /> : path === '/admin/users' ? <UsersAdminPage /> : path === '/admin/site-info' ? <SiteInfoEditor /> : path.startsWith('/admin/bulletins/') ? <BulletinEditor key={path} id={path.split('/').at(-1)!} /> : path === '/admin/bulletins' ? <BulletinIndex /> : <div className="admin-page"><h1>페이지를 찾을 수 없습니다</h1><Link to="/admin">접수 관리로 돌아가기</Link></div>}
+  return <div className="admin-shell itda-admin-shell"><aside className="admin-sidebar"><Link to={home} className="admin-brand"><span><Snowflake size={20} /></span><div><strong>잇다 어드민</strong><small>선한목자 젊은이교회</small></div></Link><nav aria-label="관리자 메뉴"><span className="admin-nav-section">ITDA MANAGEMENT</span>{menu.map(({ to, label, Icon, active }) => <span key={to}>{to === '/admin/bulletins' && <span className="admin-nav-section" style={{ display: 'block', marginBottom: 10 }}>CHURCH CONTENTS</span>}<Link className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} to={to}><Icon size={18} /> {label}</Link></span>)}</nav><div className="admin-sidebar-bottom"><Link to="/"><Eye size={17} /> 공개 주보 보기</Link><button disabled={authBusy} onClick={signOut}><LogOut size={17} /> {authBusy ? '로그아웃 중…' : '로그아웃'}</button></div></aside>
+    <main className="admin-main"><div className="admin-topbar"><Link to={home} className="admin-mobile-brand">✦ <strong>잇다 어드민</strong></Link><span>선한목자 젊은이교회 <span aria-hidden="true"> / </span> {menu.find(item => item.active)?.label || '관리자'}</span><div className="itda-topbar-label"><ShieldCheck size={15} /> {isLeader ? '리더' : '관리자'}</div></div><nav className="admin-mobile-nav" aria-label="모바일 관리자 메뉴">{menu.map(({ to, label, active }) => <Link key={to} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} to={to}>{label}</Link>)}<button disabled={authBusy} onClick={signOut}>로그아웃</button></nav>
+      {isNews ? <NewsAdminPage isLeader={isLeader} /> : isRetreat ? <RetreatAdminPage /> : path === '/admin/users' ? <UsersAdminPage /> : path === '/admin/site-info' ? <SiteInfoEditor /> : path.startsWith('/admin/bulletins/') ? <BulletinEditor key={path} id={path.split('/').at(-1)!} /> : path === '/admin/bulletins' ? <BulletinIndex /> : <div className="admin-page"><h1>페이지를 찾을 수 없습니다</h1><Link to="/admin">접수 관리로 돌아가기</Link></div>}
     </main></div>;
 }
 
