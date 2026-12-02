@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Newspaper, Plus, Save, Trash2 } from 'lucide-react';
 import { API_BASE, api, json, showToast } from './lib';
 import { optimizeImage } from './media';
@@ -83,6 +83,7 @@ function NewsEditor({ item, teams, onClose }: { item: NewsItem | null; teams: st
     applicationUrl: item?.applicationUrl ?? '', startsOn: item?.startsOn ?? '', endsOn: item?.endsOn ?? '',
   });
   const [image, setImage] = useState<File | null>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState('');
   const [removeImage, setRemoveImage] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -149,12 +150,12 @@ function NewsEditor({ item, teams, onClose }: { item: NewsItem | null; teams: st
       <label>시작일 (선택)<input type="date" required={!!fields.endsOn} value={fields.startsOn} onChange={event => change('startsOn', event.target.value)} /></label>
       <label>종료일 (선택)<input type="date" min={fields.startsOn || undefined} value={fields.endsOn} onChange={event => change('endsOn', event.target.value)} /></label>
       <div className="news-wide news-image">
-        <label>이미지 1장 (선택)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
+        <label>이미지 1장 (선택)<input ref={imageInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
           const file = event.target.files?.[0];
           if (file) { setImage(file); setRemoveImage(false); }
-          event.target.value = '';
         }} /></label>
         {imageUrl && <div className="news-image-preview"><img src={imageUrl} alt="소식 이미지 미리보기" /><button className="secondary-button" type="button" onClick={() => {
+          if (imageInput.current) imageInput.current.value = '';
           setImage(null);
           setRemoveImage(!!item?.imagePath);
         }}>이미지 제거</button></div>}
