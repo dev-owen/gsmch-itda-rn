@@ -160,7 +160,7 @@ export function registrationView(row: RegistrationRow, event?: EventRow) {
   return { id: row.id, eventId: row.event_id, participantName: row.participant_name, status: row.status,
     effectiveStatus: event?.lifecycle_status === 'cancelled' ? 'event_cancelled' : row.status,
     attendanceStatus: row.attendance_status, confirmationCode: row.confirmation_code, version: row.version,
-    confirmedAt: iso(row.confirmed_at), cancelledAt: iso(row.cancelled_at), checkedAt: iso(row.checked_at),
+    createdAt: iso(row.created_at), confirmedAt: iso(row.confirmed_at), cancelledAt: iso(row.cancelled_at), checkedAt: iso(row.checked_at),
     ...(event ? { event: publicEvent(event) } : {}), ...(answers ? { retreatSlug: RETREAT_SLUG, answers } : {}) };
 }
 /** Answer fields are only attached to authenticated owner/admin registration responses. */

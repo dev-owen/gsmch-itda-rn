@@ -70,6 +70,7 @@ export interface Registration {
   attendanceStatus: 'unmarked' | 'present' | 'absent';
   confirmationCode: string;
   version: number;
+  createdAt?: string | null;
   confirmedAt?: string | null;
   cancelledAt?: string | null;
   checkedAt?: string | null;
