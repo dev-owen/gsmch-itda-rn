@@ -6,6 +6,7 @@ import { AppText as Text, AppTextInput as TextInput } from '@/components/app-tex
 import { AppIcon } from '@/components/app-icon';
 import { useLaunchContentReady } from '@/components/app-launch';
 import { CompactEventCard } from '@/components/compact-event-card';
+import { CompactNewsCard } from '@/components/team-news-card';
 import { EventDeck } from '@/components/event-deck';
 import { GreenGradient } from '@/components/green-gradient';
 import { WelcomeArtwork } from '@/components/welcome-artwork';
@@ -30,7 +31,8 @@ export default function EventsScreen() {
   const { user } = useSession();
   const scope = `${user?.id || 'public'}:${user?.isMemberVerified}:${user?.role}:${user?.status}`;
   const resource = useResource(useCallback(() => api.listEvents({ period: 'all' }), []), scope);
-  useLaunchContentReady(scope, !resource.loading);
+  const news = useResource(api.listNews);
+  useLaunchContentReady(scope, !resource.loading && !news.loading);
   const now = useNow();
   const reducedMotion = useReducedMotion();
   const { width, fontScale } = useWindowDimensions();
@@ -42,9 +44,10 @@ export default function EventsScreen() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('전체');
   const [period, setPeriod] = useState<EventPeriod>('week');
-  const categories = useMemo(() => ['전체', ...new Set((resource.data || []).map(item => item.category).filter(Boolean))], [resource.data]);
-  const deckEvents = useMemo(() => upcomingEvents(resource.data || [], now), [resource.data, now]);
-  const filtered = useMemo(() => filterEvents(resource.data || [], { period, category, query }, now), [resource.data, category, period, query, now]);
+  const items = useMemo(() => [...(resource.data || []), ...(news.data || [])], [resource.data, news.data]);
+  const categories = useMemo(() => ['전체', ...new Set(items.map(item => item.category).filter(Boolean))], [items]);
+  const deckEvents = useMemo(() => upcomingEvents(items, now), [items, now]);
+  const filtered = useMemo(() => filterEvents(items, { period, category, query }, now), [items, category, period, query, now]);
   const filtering = !!query.trim() || category !== '전체';
 
   function resetFilters() {
@@ -53,7 +56,16 @@ export default function EventsScreen() {
     setPeriod('week');
   }
 
-  return <Screen scrollRef={scrollRef} refreshing={resource.loading && !!resource.data} onRefresh={() => void resource.reload()}>
+  function search(value: string) {
+    setQuery(value);
+    if (value.trim() && period === 'week') setPeriod('all');
+  }
+  const refresh = () => { void resource.reload(); void news.reload(); };
+  const loading = resource.loading || news.loading;
+  const hasData = !!(resource.data || news.data);
+  const waitingForResults = loading && !items.length;
+
+  return <Screen scrollRef={scrollRef} refreshing={loading && hasData} onRefresh={refresh}>
     <View style={styles.brandRow}>
       <View style={styles.brand}>
         <View style={styles.brandMark}><Image source={logo} style={styles.logo} contentFit="contain" aria-hidden /></View>
@@ -77,24 +89,25 @@ export default function EventsScreen() {
       <WelcomeArtwork style={[styles.heroArt, narrow && styles.narrowArt]} />
     </View>
 
-    {!resource.error && deckEvents.length > 0 && <EventDeck key={`${scope}:${deckEvents.map(event => event.id).join(',')}`} events={deckEvents} now={now} />}
+    {deckEvents.length > 0 && <EventDeck key={`${scope}:${deckEvents.map(event => event.id).join(',')}`} events={deckEvents} now={now} />}
 
     <View style={styles.discovery} onLayout={event => { discoveryY.current = event.nativeEvent.layout.y; }}>
       <View style={styles.discoveryHeading}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>소식 모아보기</Text>
         <View style={styles.discoveryMeta}>
-          {!resource.error && resource.data && <Text accessibilityLiveRegion="polite" style={styles.dateRange}>{filtered.length}개의 소식</Text>}
+          {hasData && !waitingForResults && <Text accessibilityLiveRegion="polite" style={styles.dateRange}>{filtered.length}개의 소식</Text>}
           {period === 'week' && <Text style={styles.dateRange}>{weekRangeLabel(now)}</Text>}
+          {period === 'all' && !!query.trim() && <Text style={styles.dateRange}>지난 소식 포함</Text>}
         </View>
       </View>
       <View style={[styles.searchBar, searchFocused && styles.searchFocused]}>
         <AppIcon name="search" size={19} color={palette.muted} />
         <TextInput
           accessibilityLabel="소식 검색"
-          placeholder="제목, 장소, 내용으로 검색"
+          placeholder="제목, 팀, 장소, 내용으로 검색"
           placeholderTextColor={palette.placeholder}
           value={query}
-          onChangeText={setQuery}
+          onChangeText={search}
           onFocus={() => setSearchFocused(true)}
           onBlur={() => setSearchFocused(false)}
           returnKeyType="search"
@@ -114,13 +127,19 @@ export default function EventsScreen() {
         {categories.map(item => <Chip key={item} label={item === '전체' ? item : categoryLabel(item)} selected={category === item} onPress={() => setCategory(item)} />)}
       </ScrollView>}
 
-      {resource.loading && !resource.data ? <LoadingState label="교회 일정을 불러오고 있어요" /> : resource.error ? <ErrorState message={resource.error} onRetry={() => void resource.reload()} /> : filtered.length > 0 ? <View style={styles.feed}>
-          {filtered.map(event => <CompactEventCard key={event.id} event={event} now={now} />)}
+      {resource.error && <ErrorState message={resource.error} onRetry={() => void resource.reload()} />}
+      {news.error && <ErrorState message="팀 소식을 불러오지 못했어요." onRetry={() => void news.reload()} />}
+      {waitingForResults ? <LoadingState label="소식을 불러오고 있어요" /> : hasData && (
+        filtered.length > 0 ? <View style={styles.feed}>
+          {filtered.map(item => 'contact' in item
+            ? <CompactNewsCard key={`news:${item.id}`} news={item} />
+            : <CompactEventCard key={`event:${item.id}`} event={item} now={now} />)}
         </View> : <EmptyState
           title={filtering ? '조건에 맞는 소식이 없어요' : period === 'week' ? '이번 7일은 등록된 일정이 없어요' : period === 'past' ? '아직 지난 소식이 없어요' : '다음 만남을 준비하고 있어요'}
           description={filtering ? '검색어나 분류를 바꿔 다시 찾아보세요.' : period === 'week' ? '전체 소식에서 앞으로의 만남을 확인할 수 있어요.' : '새로운 소식이 등록되면 이곳에서 확인할 수 있어요.'}
           action={filtering ? <Button label="필터 초기화" variant="secondary" onPress={resetFilters} /> : period === 'week' ? <Button label="전체 소식 보기" variant="secondary" onPress={() => setPeriod('all')} /> : undefined}
-        />}
+        />
+      )}
     </View>
   </Screen>;
 }

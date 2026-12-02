@@ -1,7 +1,7 @@
 export type MergeUser = {
   user_id: string;
   name: string;
-  role: 'admin' | 'user';
+  role: 'admin' | 'leader' | 'user';
   status: 'active' | 'merged' | 'deleting';
   is_member_verified: boolean;
   member_verification_revoked_at: string | Date | null;
@@ -53,7 +53,7 @@ function timestamp(value: string | Date | null): string | null {
   return value === null ? null : new Date(value).toISOString();
 }
 
-/** Pure policy: the administrator's existing internal ID survives the merge. */
+/** Keep a privileged account's internal ID when merging it with a regular account. */
 export function buildMergePlan(snapshot: MergeSnapshot, requestedTargetUserId: string): MergePlan {
   if (snapshot.users.length !== 2 || new Set(snapshot.users.map((u) => u.user_id)).size !== 2) {
     throw new Error('A merge requires two distinct users.');
@@ -62,7 +62,8 @@ export function buildMergePlan(snapshot: MergeSnapshot, requestedTargetUserId: s
   const requestedTarget = snapshot.users.find((user) => user.user_id === requestedTargetUserId);
   if (!requestedTarget) throw new Error('The target must be one of the proven users.');
   const admins = snapshot.users.filter((user) => user.role === 'admin');
-  const target = admins.length === 1 ? admins[0] : requestedTarget;
+  const editors = admins.length ? admins : snapshot.users.filter((user) => user.role === 'leader');
+  const target = editors.length === 1 ? editors[0] : requestedTarget;
   const source = snapshot.users.find((user) => user.user_id !== target.user_id)!;
   const profileValue = (primary: string | null | undefined, secondary: string | null | undefined) =>
     [primary, secondary].find((value): value is string => typeof value === 'string' && value.trim() !== '') ?? null;
@@ -104,7 +105,7 @@ export function buildMergePlan(snapshot: MergeSnapshot, requestedTargetUserId: s
     actions.push({ eventId, keepId: winner.id, removeId: ranked[1]?.id ?? null,
       attendanceStatus: attendance.attendance_status, attendanceFromId: attendance.id });
   }
-  return { targetUserId: target.user_id, sourceUserId: source.user_id, requiresAdminApproval: admins.length > 0,
+  return { targetUserId: target.user_id, sourceUserId: source.user_id, requiresAdminApproval: editors.length > 0,
     memberVerified: revocations.length === 0 && snapshot.users.some((user) => user.is_member_verified),
     memberVerificationRevokedAt: revocations.at(-1) ?? null,
     profile: { peerGroup: profileValue(target.peer_group, source.peer_group), gender: profileValue(target.gender, source.gender),

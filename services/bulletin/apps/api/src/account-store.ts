@@ -279,9 +279,10 @@ export async function unlinkLogin(pool: Pool, actor: AppMember, accountId: strin
     if (!removed) throw new AccountError(404, 'LOGIN_METHOD_NOT_FOUND', '연결된 로그인 수단을 찾을 수 없습니다.');
     const remaining = snapshot.accounts.filter((account) => account.id !== accountId);
     if (!remaining.length) throw new AccountError(409, 'LAST_LOGIN_METHOD', '마지막 로그인 수단은 해제할 수 없습니다.');
-    const required = (provider: string) => user.role === 'admin' ? provider === 'google' : provider === 'kakao' || provider === 'apple';
+    const hasWebRole = user.role === 'admin' || user.role === 'leader';
+    const required = (provider: string) => hasWebRole ? provider === 'google' : provider === 'kakao' || provider === 'apple';
     if (required(removed.providerId) && !remaining.some((account) => required(account.providerId))) {
-      throw new AccountError(409, 'REQUIRED_LOGIN_METHOD', user.role === 'admin'
+      throw new AccountError(409, 'REQUIRED_LOGIN_METHOD', hasWebRole
         ? '관리자 로그인을 위해 Google 연결을 유지해 주세요.' : '앱 로그인을 위해 카카오나 Apple 연결을 유지해 주세요.');
     }
     if (proof.provider === removed.providerId || !remaining.some((account) => account.providerId === proof.provider)) {

@@ -18,7 +18,7 @@ export async function request<T>(path: string, options: RequestInit & {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
-  const route = /^\/v1\/(account|account-merges|admin|bulletins|events|health|me|retreats|site-info|sync)(?:[/?]|$)/.exec(path)?.[1] ?? 'other';
+  const route = /^\/v1\/(account|account-merges|admin|bulletins|events|health|me|news|retreats|site-info|sync)(?:[/?]|$)/.exec(path)?.[1] ?? 'other';
   const method = init.method || 'GET';
   let response: Response;
   try { response = await fetch(`${API_ORIGIN}${path}`, { ...init, credentials: 'include', headers, signal: controller.signal }); }

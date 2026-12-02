@@ -7,7 +7,7 @@ import { isAppProvider } from './login-policy.js';
 import { PRIVACY_REQUIRED, PRIVACY_VERSION } from './privacy.js';
 
 export type AppMember = {
-  userId: string; name: string; role: 'admin' | 'user'; isMemberVerified: boolean;
+  userId: string; name: string; role: MemberRow['role']; isMemberVerified: boolean;
   memberVerificationRevokedAt: string | null; status: 'active' | 'merged' | 'deleting';
   mergedIntoUserId: string | null; version: number; authVersion: number;
   sessionId: string; sessionCreatedAt: string;
@@ -47,7 +47,7 @@ export async function getMember(c: Context<AppEnv>, options: { required?: boolea
     ensureActiveMember(row, { userId: result.user.id, authVersion });
   }
   // Backfill sessions issued before automatic registration was enabled.
-  if (session.authProviderId === 'google' && row.role !== 'admin' && automaticAdminRegistration(c.env)) {
+  if (session.authProviderId === 'google' && row.role === 'user' && automaticAdminRegistration(c.env)) {
     const promoted = await registerGoogleAdmin(pool, result.user.id, authVersion);
     if (!promoted) {
       if (!options.required) return null;
@@ -81,9 +81,14 @@ export async function requireUser(c: Context<AppEnv>): Promise<AppMember & { acc
   return { ...member, access: 'user' };
 }
 
-export async function requireAdmin(c: Context<AppEnv>): Promise<AppMember> {
+export async function requireGoogleMember(c: Context<AppEnv>): Promise<AppMember> {
   const member = (await getMember(c, { required: true, fresh: true }))!;
   if (member.authProviderId !== 'google') throw new EventError(403, 'GOOGLE_LOGIN_REQUIRED', '관리자 기능은 Google로 다시 로그인해 주세요.');
+  return member;
+}
+
+export async function requireAdmin(c: Context<AppEnv>): Promise<AppMember> {
+  const member = await requireGoogleMember(c);
   if (member.role !== 'admin') throw new EventError(403, 'FORBIDDEN', '관리자 권한이 필요합니다.');
   return member;
 }

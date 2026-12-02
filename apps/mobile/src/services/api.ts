@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
-import type { AppUser, EventFilters, EventInput, EventItem, EventSyncStatus, LoginMethod, MergePreview, MobileProvider, Provider, Registration, RetreatAnnouncement, RetreatDetail, RetreatRegistration, RetreatRegistrationInput, SyncResult } from '@/domain/types';
+import type { AppUser, EventFilters, EventInput, EventItem, EventSyncStatus, LoginMethod, MergePreview, MobileProvider, Provider, Registration, RetreatAnnouncement, RetreatDetail, RetreatRegistration, RetreatRegistrationInput, SyncResult, TeamNews } from '@/domain/types';
 import { writableEvent } from '@/domain/event-input';
 import type { KakaoSignupInput } from '@/domain/kakao-profile';
 import { authClient, proofAuthClient, reauthClient, requireNativeAccountFlow, runAccountFlow, signInWith, type AuthClient } from './auth';
@@ -103,6 +103,8 @@ async function mergePreview(operation: Operation) {
 }
 
 export const api = {
+  async listNews() { return listAll<TeamNews>('/v1/news'); },
+  async getNews(id: string) { return (await request<{ news: TeamNews }>(`/v1/news/${pathId(id)}`)).news; },
   async listEvents(filters?: EventFilters): Promise<EventItem[]> {
     const items: EventItem[] = [];
     let cursor: string | null = null;

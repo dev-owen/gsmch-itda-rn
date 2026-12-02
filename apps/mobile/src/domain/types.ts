@@ -1,6 +1,6 @@
 export type MobileProvider = 'kakao' | 'apple';
 export type Provider = MobileProvider | 'google';
-export type Role = 'admin' | 'user';
+export type Role = 'admin' | 'leader' | 'user';
 export type Gender = 'male' | 'female' | 'other';
 export type DepartureOption = 'main' | 'late' | 'car' | 'other';
 export type SourceFields = Pick<EventItem, 'title' | 'category' | 'description' | 'location' | 'target' | 'startsAt' | 'endsAt' | 'allDay'>;
@@ -60,6 +60,20 @@ export interface EventItem {
   isDemo?: boolean;
   retreatSlug?: string;
 }
+
+export interface TeamNews {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  contact: string;
+  applicationUrl: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  allDay: true;
+  imagePath: string | null;
+}
+export type HomeItem = EventItem | TeamNews;
 
 export interface Registration {
   id: string;
