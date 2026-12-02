@@ -68,7 +68,8 @@ export function ActivityBadgeSheet({ badges, view, onChange, onExplore }: {
   onExplore: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const compact = width < 360;
   const reducedMotion = useReducedMotion();
   const selected = view?.kind === 'detail' ? badges.find(badge => badge.id === view.id) : undefined;
   const goBack = () => onChange(view?.kind === 'detail' && view.fromCatalog ? { kind: 'catalog' } : null);
@@ -102,7 +103,7 @@ export function ActivityBadgeSheet({ badges, view, onChange, onExplore }: {
             onPress={() => onChange({ kind: 'detail', id: badge.id, fromCatalog: true })}
             style={({ pressed }) => [styles.catalogRow, pressed && styles.pressed]}
           >
-            <BadgeArtwork badge={badge} size={56} />
+            <BadgeArtwork badge={badge} size={compact ? 48 : 56} />
             <View style={common.grow}>
               <Text style={styles.name}>{badge.title}</Text>
               <Text style={styles.progressText}>{catalogSummary(badge)}</Text>
@@ -110,7 +111,7 @@ export function ActivityBadgeSheet({ badges, view, onChange, onExplore }: {
             <View style={styles.rowTrailing}>
               <AppIcon name={badge.earned ? 'check' : 'lock'} size={15} color={badge.earned ? palette.forest : palette.muted} />
               <Badge label={badge.earned ? '획득' : '미획득'} tone={badge.earned ? 'green' : 'muted'} />
-              <AppIcon name="chevron-right" size={15} color={palette.muted} />
+              {!compact && <AppIcon name="chevron-right" size={15} color={palette.muted} />}
             </View>
           </Pressable>)}
         </ScrollView>
