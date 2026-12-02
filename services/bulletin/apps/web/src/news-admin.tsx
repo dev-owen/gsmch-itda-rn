@@ -137,9 +137,12 @@ function NewsEditor({ item, teams, onClose }: { item: NewsItem | null; teams: st
     <AdminNotice error={error} />
     <fieldset className="news-fields" disabled={busy}>
       <label>이름<input required maxLength={120} value={fields.title} onChange={event => change('title', event.target.value)} /></label>
-      <label>팀<select required value={fields.category} onChange={event => change('category', event.target.value)}>
-        <option value="" disabled>팀 선택</option>{teams.map(team => <option key={team}>{team}</option>)}
-      </select></label>
+      <div className="news-team">
+        <label htmlFor="news-team">팀</label>
+        <select id="news-team" required value={fields.category} onChange={event => change('category', event.target.value)}>
+          <option value="" disabled>팀 선택</option>{teams.map(team => <option key={team}>{team}</option>)}
+        </select>
+      </div>
       <label className="news-wide">설명<textarea required rows={6} maxLength={5000} value={fields.description} onChange={event => change('description', event.target.value)} /></label>
       <label className="news-wide">문의<input required maxLength={200} placeholder="담당자 또는 문의처" value={fields.contact} onChange={event => change('contact', event.target.value)} /></label>
       <label className="news-wide">신청 링크 (선택)<input type="url" maxLength={2048} placeholder="https://" value={fields.applicationUrl} onChange={event => change('applicationUrl', event.target.value)} /></label>
