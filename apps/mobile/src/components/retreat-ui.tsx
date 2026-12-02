@@ -22,13 +22,13 @@ export function RetreatSchedule({ camp }: { camp: RetreatDetail }) {
   return <View style={styles.days}>{camp.schedule.map((day, dayIndex) => <Card key={day.date} style={styles.dayCard}><View style={styles.dayHeading}><View style={styles.dayNumber}><Text style={styles.dayNumberText}>{String(dayIndex + 1).padStart(2, '0')}</Text></View><View style={common.grow}><Text style={styles.dayDate}>{formatDate(`${day.date}T00:00:00+09:00`, true)}</Text><Text style={styles.dayTitle}>{day.label}</Text></View></View><View style={styles.timeline}>{day.items.map((item, index) => <View key={`${day.date}-${index}`} style={styles.scheduleRow}><Text style={styles.scheduleTime}>{item.time}</Text><View style={styles.timelineRail}><View style={[styles.timelineDot, index === 0 && styles.timelineDotFirst]} />{index < day.items.length - 1 && <View style={styles.timelineLine} />}</View><View style={[styles.scheduleContent, index === day.items.length - 1 && styles.scheduleContentLast]}><Text style={styles.scheduleTitle}>{item.title}</Text>{item.description && <Text style={styles.scheduleDescription}>{item.description}</Text>}</View></View>)}</View></Card>)}</View>;
 }
 const styles = StyleSheet.create({
-  choice: { paddingHorizontal: 18, paddingVertical: 17, borderWidth: 1, borderColor: palette.border, borderRadius: 19, backgroundColor: palette.surface, gap: 8 },
-  selected: { backgroundColor: palette.sageLight, borderColor: palette.forest }, locked: { opacity: 0.78 },
+  choice: { paddingHorizontal: 16, paddingVertical: 14, borderWidth: 1, borderColor: palette.border, borderRadius: 18, backgroundColor: palette.stone, gap: 5 },
+  selected: { backgroundColor: palette.sage, borderColor: palette.limeBorder }, locked: { opacity: 0.78 },
   choiceHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   choiceLabel: { flex: 1, fontSize: 15, lineHeight: 24, fontWeight: '600', color: palette.ink },
   choiceState: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   lockedLabel: { color: palette.forest, fontSize: 12, lineHeight: 20 },
-  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: '#BFC7B8', alignItems: 'center', justifyContent: 'center' },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: palette.muted, alignItems: 'center', justifyContent: 'center' },
   radioSelected: { backgroundColor: palette.forest, borderColor: palette.forest },
   choiceDescription: { fontSize: 12, lineHeight: 21, color: palette.muted },
   receipt: { borderRadius: 25, gap: 14 },

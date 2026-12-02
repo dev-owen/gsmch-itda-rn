@@ -49,14 +49,14 @@ export function CompactEventCard({ event, now }: { event: EventItem; now: number
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 100, paddingVertical: 16, paddingHorizontal: 14, borderRadius: 22, backgroundColor: palette.surface },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 90, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 20, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface },
   pressed: { opacity: 0.75 },
   dateTile: { width: 52, minHeight: 64, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, borderRadius: 16, backgroundColor: palette.sageLight },
   peachTile: { backgroundColor: palette.accentLight },
   month: { color: palette.forest, fontSize: 12, lineHeight: 18 },
   day: { color: palette.forestDark, fontSize: 25, lineHeight: 31, fontWeight: '700', fontVariant: ['tabular-nums'] },
   undated: { fontSize: 14 },
-  copy: { flex: 1, minWidth: 0, gap: 5 },
+  copy: { flex: 1, minWidth: 0, gap: 2 },
   title: { color: palette.ink, fontSize: 16, lineHeight: 24, fontWeight: '700', letterSpacing: -0.3 },
   metadata: { color: palette.muted, fontSize: 12, lineHeight: 20 },
   trailing: { alignItems: 'center', justifyContent: 'center', flexShrink: 0 },

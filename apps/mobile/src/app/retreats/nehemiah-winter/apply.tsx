@@ -10,7 +10,7 @@ import { useAction, useResource } from '@/hooks/use-resource';
 import { useNow } from '@/hooks/use-now';
 import { useRetreatDraft, retreatSessionScope, type RetreatDraft } from '@/components/retreat-draft';
 import { DepartureSummary, genderLabel, RetreatChoice } from '@/components/retreat-ui';
-import { eventStatus, formatDate, formatEventRange } from '@/components/event-card';
+import { eventStatus, formatDate } from '@/components/event-card';
 import { Badge, Body, Button, Card, DetailRow, EmptyState, ErrorState, Field, LoadingState, Notice, Row, Screen, Section, common } from '@/components/ui';
 
 function validate(draft: RetreatDraft, camp: RetreatDetail): Omit<RetreatRegistrationInput, 'expectedEventVersion' | 'expectedRegistrationVersion'> {
@@ -65,9 +65,15 @@ export default function RetreatApplyScreen() {
     if (result.status !== 'confirmed') throw new Error('접수 결과를 확인하지 못했습니다. 내 신청 내역을 다시 확인해 주세요.');
     flow.clear(); await refresh(); router.replace('/retreats/nehemiah-winter/confirmation');
   });
-  return <Screen back eyebrow={flow.view === 'review' ? 'REVIEW YOUR APPLICATION' : 'NEHEMIAH WINTER RETREAT'} title={flow.view === 'review' ? '한 번 더 확인해 주세요' : `${camp.shortName} 신청서`} subtitle={flow.view === 'review' ? '함께할 이름과 출발 방식을 확인해 주세요.' : '함께할 마음을 차근차근 적어 주세요.'}>
+  return <Screen key={flow.view} back progress={{ step: flow.view === 'review' ? 2 : 1, total: 2 }}
+    title={flow.view === 'review' ? '신청 내용 확인' : `${camp.shortName} 신청서`}
+    subtitle={flow.view === 'review' ? '참가자 정보와 출발 방식을 확인해 주세요.' : '참가자 정보와 출발 방식을 입력해 주세요.'}>
     {camp.isDemo && <Notice>가상 행사 신청서입니다. 예시 수련회의 기능을 확인하기 위한 접수입니다.</Notice>}
-    <Card><Text style={common.title}>{camp.title}</Text><Body muted>{formatEventRange({ startsAt: camp.startsAt, endsAt: camp.endsAt, allDay: false })}</Body><Badge label={status.label} tone={status.tone} /></Card>
+    <Card>
+      <Text style={common.title}>{camp.title}</Text>
+      <Body muted>{`시작 ${formatDate(camp.startsAt)}\n종료 ${formatDate(camp.endsAt)}`}</Body>
+      <Badge label={status.label} tone={status.tone} />
+    </Card>
     {flow.view === 'edit' ? <>
       {Object.values(locked).some(Boolean) && <Notice>계정에 등록된 기본 정보는 미리 입력되며 수정할 수 없어요. 바꾸려면 내 계정에서 먼저 변경해 주세요.</Notice>}
       <Section title="참가자 정보"><Card><Field label={`참가 이름${locked.participantName ? ' · 등록 정보' : ''}`} value={draft.participantName} onChangeText={participantName => flow.update({ participantName })} editable={!locked.participantName && !action.busy} maxLength={50} autoComplete="name" placeholder="실제 참가 이름" /><Field label={`또래${locked.peerGroup ? ' · 등록 정보' : ''}`} value={draft.peerGroup} onChangeText={peerGroup => flow.update({ peerGroup })} editable={!locked.peerGroup && !action.busy} maxLength={30} placeholder="예: 98또래" /><Body>성별{locked.gender ? ' · 등록 정보' : ''}</Body><View accessibilityRole="radiogroup" style={common.gap}>{(['male', 'female', 'other'] as Gender[]).map(gender => <RetreatChoice key={gender} label={genderLabel(gender)} selected={draft.gender === gender} disabled={locked.gender || action.busy} onPress={() => flow.update({ gender })} />)}</View><Field label={`연락처${locked.phoneNumber ? ' · 등록 정보' : ''}`} value={draft.phoneNumber} onChangeText={phoneNumber => flow.update({ phoneNumber })} editable={!locked.phoneNumber && !action.busy} maxLength={30} keyboardType="phone-pad" autoComplete="tel" placeholder="010-0000-0000" help="현장 안내가 필요할 때 연락할 수 있는 번호를 적어 주세요." /></Card></Section>

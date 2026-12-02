@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { Redirect, useLocalSearchParams, router } from 'expo-router';
 import { Platform, StyleSheet, View } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { AppIcon } from '@/components/app-icon';
-import { CommunityArtwork } from '@/components/community-artwork';
+import { GreenGradient } from '@/components/green-gradient';
+import { WelcomeArtwork } from '@/components/welcome-artwork';
 import { useSession } from '@/services/session';
 import { useAction, useResource } from '@/hooks/use-resource';
 import { Body, Button, Card, ErrorState, LoadingState, Notice, Screen } from '@/components/ui';
@@ -44,9 +44,15 @@ export default function SignInScreen() {
     return <Redirect href={needsKakaoProfile && !deletionSignIn ? profileCompletionRoute(destination) : destination as never} />;
   }
   if (!deletionSignIn && authErrorCode === 'PRIVACY_CONSENT_REQUIRED') return <PrivacyConsentScreen />;
-  return <Screen back eyebrow="WELCOME TO ITDA" title={'반가워요,\n함께할 자리가 있어요.'} subtitle="선한목자 젊은이교회 · 우리의 만남을 잇다">
-    <CommunityArtwork variant="gathering" style={styles.artwork} />
-    <Card><View style={styles.heading}><View style={styles.mark}><AppIcon name="user" size={20} /></View><Text style={styles.cardTitle}>{deletionSignIn ? '삭제할 계정 확인하기' : '나의 계정으로 시작하기'}</Text></View>
+  return <Screen back>
+    <View style={styles.welcome}>
+      <GreenGradient light />
+      <WelcomeArtwork style={styles.artwork} />
+      <Text accessibilityRole="header" style={styles.title}>{deletionSignIn ? '삭제할 계정 확인하기' : '잇다에 오신 걸 환영해요'}</Text>
+      {!deletionSignIn && <Text style={styles.subtitle}>로그인하고 행사에 신청해 보세요.</Text>}
+    </View>
+    <Card>
+      {!deletionSignIn && <Text accessibilityRole="header" style={styles.cardTitle}>개인정보 수집·이용 동의</Text>}
       {deletionSignIn ? <Body>잇다에 가입할 때 사용한 로그인 수단을 선택해 주세요.</Body> : policy.loading ? <LoadingState /> : policy.error ? <ErrorState message={policy.error} onRetry={() => void policy.reload()} /> :
         <PrivacyAcknowledgement accepted={accepted} onChange={value => setAcceptedVersion(value ? version : undefined)} />}
       <Button label="카카오로 계속하기" variant="kakao" disabled={!canSignIn} busy={action.busy} onPress={() => login('kakao')} />
@@ -61,4 +67,12 @@ export default function SignInScreen() {
     {!deletionSignIn && <Button label="계정 삭제" variant="ghost" onPress={() => router.push('/account/delete')} />}
   </Screen>;
 }
-const styles = StyleSheet.create({ artwork: { height: 184, borderRadius: 28 }, heading: { flexDirection: 'row', alignItems: 'center', gap: 11 }, mark: { width: 39, height: 39, borderRadius: 15, backgroundColor: palette.sageLight, alignItems: 'center', justifyContent: 'center' }, cardTitle: { color: palette.forestDark, fontSize: 18, lineHeight: 28, fontWeight: '700', flex: 1 }, appleButton: { width: '100%', height: 52 }, disabledApple: { opacity: 0.42 } });
+const styles = StyleSheet.create({
+  welcome: { alignItems: 'center', gap: 4, padding: 18, backgroundColor: palette.sage, borderRadius: 26, overflow: 'hidden' },
+  artwork: { width: 144, height: 144 },
+  title: { color: palette.forestDark, fontSize: 25, lineHeight: 34, letterSpacing: -0.7, fontWeight: '800', textAlign: 'center' },
+  subtitle: { color: palette.forest, fontSize: 14, lineHeight: 22, textAlign: 'center' },
+  cardTitle: { color: palette.ink, fontSize: 18, lineHeight: 26, fontWeight: '800' },
+  appleButton: { width: '100%', height: 52 },
+  disabledApple: { opacity: 0.42 },
+});

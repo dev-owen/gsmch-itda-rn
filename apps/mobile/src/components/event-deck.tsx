@@ -97,8 +97,11 @@ export function EventDeck({ events, now }: { events: HomeItem[]; now: number }) 
 
   return <View style={styles.section}>
     <View style={styles.heading}>
-      <View style={styles.headingCopy}><Text accessibilityRole="header" style={styles.title}>다가오는 만남</Text><Text style={styles.subtitle}>{hasNext ? '한 장씩, 반가운 소식을 만나보세요' : '새로운 소식을 만나보세요'}</Text></View>
-      <View style={styles.counter}><Text accessibilityLiveRegion="polite" style={styles.counterText}>{currentIndex + 1} / {events.length}</Text></View>
+      <Text accessibilityRole="header" style={styles.title}>다가오는 만남</Text>
+      {hasNext && <View style={styles.controls}>
+        <Text accessibilityLiveRegion="polite" style={styles.counterText}>{currentIndex + 1} / {events.length}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="다음 소식" onPress={() => scheduleOnUI(advance, -1)} style={({ pressed }) => [styles.directionButton, pressed && styles.pressed]}><AppIcon name="chevron-right" size={16} /></Pressable>
+      </View>}
     </View>
     <GestureDetector gesture={gesture} touchAction="pan-y" userSelect="none">
       <View style={styles.viewport} onLayout={event => width.set(event.nativeEvent.layout.width)}>
@@ -110,21 +113,19 @@ export function EventDeck({ events, now }: { events: HomeItem[]; now: number }) 
         {hasNext && <DeckCard key={index + 1} event={next} now={now} page={index + 1} preview width={width} progress={progress} direction={direction} />}
       </View>
     </GestureDetector>
-    <View style={styles.controls}>
-      <Pressable disabled={!hasNext} accessibilityRole="button" accessibilityLabel="왼쪽으로 넘겨 다음 소식" accessibilityState={{ disabled: !hasNext }} onPress={() => scheduleOnUI(advance, -1)} style={({ pressed }) => [styles.directionButton, !hasNext && styles.disabled, pressed && styles.pressed]}><AppIcon name="chevron-left" size={19} /></Pressable>
-      <View style={styles.controlCopy}><View style={styles.dots}>{events.slice(0, 7).map((event, dot) => <View key={event.id} style={[styles.dot, dot === currentIndex % 7 && styles.activeDot]} />)}</View><Text style={styles.controlHint}>{hasNext ? '어느 쪽이든 다음 소식으로' : '새 소식이 올라오면 함께 보여드릴게요'}</Text></View>
-      <Pressable disabled={!hasNext} accessibilityRole="button" accessibilityLabel="오른쪽으로 넘겨 다음 소식" accessibilityState={{ disabled: !hasNext }} onPress={() => scheduleOnUI(advance, 1)} style={({ pressed }) => [styles.directionButton, !hasNext && styles.disabled, pressed && styles.pressed]}><AppIcon name="chevron-right" size={19} /></Pressable>
-    </View>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  section: { gap: 16 },
+  section: { gap: 8 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  headingCopy: { flex: 1, gap: 4 }, title: { color: palette.ink, fontSize: 18, lineHeight: 28, fontWeight: '700', letterSpacing: -0.4 }, subtitle: { color: palette.muted, fontSize: 12, lineHeight: 20 },
-  counter: { backgroundColor: palette.stone, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15 }, counterText: { color: palette.forest, fontSize: 12, lineHeight: 19, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  viewport: { flexDirection: 'row', borderRadius: 28, overflow: 'hidden' },
-  card: { width: '100%', flexShrink: 0 },
-  incomingCard: { marginLeft: '-100%' },
-  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 20 }, directionButton: { flexShrink: 0, width: 44, height: 44, borderRadius: 22, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, alignItems: 'center', justifyContent: 'center' }, controlCopy: { flex: 1, minWidth: 0, gap: 7, alignItems: 'center' }, dots: { flexDirection: 'row', alignItems: 'center', gap: 5 }, dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: palette.border }, activeDot: { width: 17, backgroundColor: palette.forest }, controlHint: { textAlign: 'center', color: palette.muted, fontSize: 12, lineHeight: 20 }, disabled: { opacity: 0.35 }, pressed: { opacity: 0.65 },
+  title: { flexShrink: 1, color: palette.ink, fontSize: 21, lineHeight: 29, fontWeight: '800', letterSpacing: -0.6 },
+  counterText: { color: palette.muted, fontSize: 12, lineHeight: 19, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  viewport: { borderRadius: 22, overflow: 'hidden' },
+  card: { width: '100%' },
+  // A taller incoming card must not push the current card or the feed down.
+  incomingCard: { position: 'absolute', top: 0, start: 0 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  directionButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: palette.sageLight, borderWidth: 1, borderColor: palette.border, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.65 },
 });
