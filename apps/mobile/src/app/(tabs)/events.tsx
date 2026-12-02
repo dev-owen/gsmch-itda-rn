@@ -10,6 +10,7 @@ import { useResource } from '@/hooks/use-resource';
 import { useNow } from '@/hooks/use-now';
 import { categoryLabel } from '@/components/event-card';
 import { CompactEventCard } from '@/components/compact-event-card';
+import { CompactNewsCard } from '@/components/team-news-card';
 import { EventDeck } from '@/components/event-deck';
 import { filterEvents, upcomingEvents, weekRangeLabel, type EventPeriod } from '@/domain/event-discovery';
 import { Button, EmptyState, ErrorState, LoadingState, Screen } from '@/components/ui';
@@ -19,18 +20,27 @@ export default function EventsScreen() {
   const { user } = useSession();
   const scope = `${user?.id || 'public'}:${user?.isMemberVerified}:${user?.role}:${user?.status}`;
   const resource = useResource(useCallback(() => api.listEvents({ period: 'all' }), []), scope);
-  useLaunchContentReady(scope, !resource.loading);
+  const news = useResource(api.listNews);
+  useLaunchContentReady(scope, !resource.loading && !news.loading);
   const now = useNow();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('전체');
   const [period, setPeriod] = useState<EventPeriod>('week');
-  const categories = useMemo(() => ['전체', ...new Set((resource.data || []).map(item => item.category).filter(Boolean))], [resource.data]);
-  const deckEvents = useMemo(() => upcomingEvents(resource.data || [], now), [resource.data, now]);
-  const filtered = useMemo(() => filterEvents(resource.data || [], { period, category, query }, now), [resource.data, category, period, query, now]);
+  const items = useMemo(() => [...(resource.data || []), ...(news.data || [])], [resource.data, news.data]);
+  const categories = useMemo(() => ['전체', ...new Set(items.map(item => item.category).filter(Boolean))], [items]);
+  const deckEvents = useMemo(() => upcomingEvents(items, now), [items, now]);
+  const filtered = useMemo(() => filterEvents(items, { period, category, query }, now), [items, category, period, query, now]);
   const filtering = !!query.trim() || category !== '전체';
   const resetFilters = () => { setQuery(''); setCategory('전체'); setPeriod('week'); };
 
-  return <Screen refreshing={resource.loading && !!resource.data} onRefresh={() => void resource.reload()}>
+  function search(value: string) {
+    setQuery(value);
+    if (value.trim() && period === 'week') setPeriod('all');
+  }
+  const refresh = () => { void resource.reload(); void news.reload(); };
+  const loading = resource.loading || news.loading;
+
+  return <Screen refreshing={loading && !!(resource.data || news.data)} onRefresh={refresh}>
     <View style={styles.brandRow}>
       <View style={styles.brand}><View style={styles.brandMark}><AppIcon name="home" size={22} color={palette.surface} /></View><View style={styles.brandName}><Text tone="display" style={styles.wordmark}>잇다</Text><Text style={styles.churchName}>선한목자 젊은이교회</Text></View></View>
       <Pressable accessibilityRole="button" accessibilityLabel={user ? '내 계정 보기' : '로그인하기'} onPress={() => router.push(user ? '/account' : '/auth/sign-in')} style={({ pressed }) => [styles.accountButton, pressed && styles.pressed]}><AppIcon name="user" size={21} color={palette.forest} /></Pressable>
@@ -38,19 +48,23 @@ export default function EventsScreen() {
 
     <View style={styles.introduction}><Text style={styles.greeting}>{user ? `${user.name || '우리'}님, 반가워요` : '오늘도, 함께여서 반가워요'}</Text><Text accessibilityRole="header" style={styles.headline}>함께라서 더 좋은{`\n`}우리의 다음 만남</Text></View>
 
-    {!resource.error && deckEvents.length > 0 && <EventDeck key={`${scope}:${deckEvents.map(event => event.id).join(',')}`} events={deckEvents} now={now} />}
+    {deckEvents.length > 0 && <EventDeck key={`${scope}:${deckEvents.map(event => event.id).join(',')}`} events={deckEvents} now={now} />}
 
     <View style={styles.discovery}>
-      <View style={styles.sectionHeader}><View style={styles.listHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>소식 모아보기</Text><Text style={styles.listSubtitle}>{period === 'week' ? `${weekRangeLabel(now)} · 오늘부터 7일간` : period === 'past' ? '지나온 소식도 다시 찾아보세요' : '다가오는 모든 소식을 한눈에'}</Text></View><View style={styles.listIcon}><AppIcon name="calendar" size={19} /></View></View>
-      <View style={styles.searchBar}><AppIcon name="search" size={18} color={palette.muted} /><TextInput accessibilityLabel="소식 검색" placeholder="제목, 장소, 내용으로 검색" placeholderTextColor={palette.muted} value={query} onChangeText={setQuery} returnKeyType="search" clearButtonMode="while-editing" style={styles.searchInput} />{!!query && <Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => setQuery('')} style={styles.clearSearch}><Text style={styles.clearSearchText}>지우기</Text></Pressable>}</View>
+      <View style={styles.sectionHeader}><View style={styles.listHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>소식 모아보기</Text><Text style={styles.listSubtitle}>{period === 'week' ? `${weekRangeLabel(now)} · 오늘부터 7일간` : period === 'past' ? '지나온 소식도 다시 찾아보세요' : query.trim() ? '지난 소식도 함께 검색합니다' : '다가오는 모든 소식을 한눈에'}</Text></View><View style={styles.listIcon}><AppIcon name="calendar" size={19} /></View></View>
+      <View style={styles.searchBar}><AppIcon name="search" size={18} color={palette.muted} /><TextInput accessibilityLabel="소식 검색" placeholder="제목, 팀, 장소, 내용으로 검색" placeholderTextColor={palette.muted} value={query} onChangeText={search} returnKeyType="search" clearButtonMode="while-editing" style={styles.searchInput} />{!!query && <Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => setQuery('')} style={styles.clearSearch}><Text style={styles.clearSearchText}>지우기</Text></Pressable>}</View>
       <View style={styles.segment}>
         {([{ value: 'week', label: '이번 7일' }, { value: 'all', label: '전체 소식' }, { value: 'past', label: '지난 소식' }] as const).map(item => <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected: period === item.value }} onPress={() => setPeriod(item.value)} style={({ pressed }) => [styles.segmentButton, period === item.value && styles.segmentSelected, pressed && styles.pressed]}><Text style={[styles.segmentText, period === item.value && styles.segmentTextSelected]}>{item.label}</Text></Pressable>)}
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categories}>{categories.map(item => <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: category === item }} onPress={() => setCategory(item)} style={({ pressed }) => [styles.categoryPill, category === item && styles.categorySelected, pressed && styles.pressed]}><Text style={[styles.categoryText, category === item && styles.categoryTextSelected]}>{item === '전체' ? item : categoryLabel(item)}</Text></Pressable>)}</ScrollView>
 
-    {resource.loading && !resource.data ? <LoadingState label="교회 일정을 불러오고 있어요" /> : resource.error ? <ErrorState message={resource.error} onRetry={() => void resource.reload()} /> : <>
+    {resource.error && <ErrorState message={resource.error} onRetry={() => void resource.reload()} />}
+    {news.error && <ErrorState message="팀 소식을 불러오지 못했어요." onRetry={() => void news.reload()} />}
+    {loading && !items.length ? <LoadingState label="소식을 불러오고 있어요" /> : (resource.data || news.data) && <>
       <Text accessibilityLiveRegion="polite" style={styles.resultCount}>{filtered.length}개의 소식{period === 'week' && !filtering ? ' · 가까운 일정부터' : ''}</Text>
-      <View style={styles.feed}>{filtered.map(event => <CompactEventCard key={event.id} event={event} now={now} />)}</View>
+      <View style={styles.feed}>{filtered.map(item => 'contact' in item
+        ? <CompactNewsCard key={`news:${item.id}`} news={item} />
+        : <CompactEventCard key={`event:${item.id}`} event={item} now={now} />)}</View>
       {!filtered.length && <EmptyState title={filtering ? '조건에 맞는 소식이 없어요' : period === 'week' ? '이번 7일은 등록된 일정이 없어요' : period === 'past' ? '아직 지난 소식이 없어요' : '다음 만남을 준비하고 있어요'} description={filtering ? '검색어나 분류를 바꿔 다시 찾아보세요.' : period === 'week' ? '전체 소식에서 앞으로의 만남을 찾아보세요.' : '새로운 소식이 등록되면 이곳에서 확인할 수 있어요.'} action={filtering ? <Button label="필터 초기화" variant="secondary" onPress={resetFilters} /> : period === 'week' ? <Button label="전체 소식 보기" variant="secondary" onPress={() => setPeriod('all')} /> : undefined} />}
     </>}
     </View>

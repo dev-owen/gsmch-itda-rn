@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createHmac, generateKeyPairSync, randomUUID, sign, webcrypto } from 'node:crypto';
 import pg from 'pg';
 import { app } from '../.test-dist/index.js';
+import { registerGoogleAdmin } from '../.test-dist/admin-registration.js';
 import { PRIVACY_VERSION } from '../.test-dist/privacy.js';
 
 globalThis.crypto ??= webcrypto;
@@ -52,7 +53,7 @@ async function fixture(run, envOverrides = {}) {
   try {
     await pool.query(await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8'));
     await pool.query(authSchema);
-    for (const file of ['event-schema.sql', 'account-schema.sql', 'retreat-schema.sql']) {
+    for (const file of ['event-schema.sql', 'account-schema.sql', 'retreat-schema.sql', 'team-news-schema.sql']) {
       await pool.query(await readFile(new URL(`../db/${file}`, import.meta.url), 'utf8'));
     }
     async function user(id, provider, role = 'user') {
@@ -448,3 +449,92 @@ test('PostgreSQL API: automatic Google administrator registration and approval-m
     assert.equal((await request('/v1/admin/me', google.cookie)).status, 200);
   });
 }, { ADMIN_REGISTRATION_MODE: undefined }));
+
+test('team news is public and leaders can change only the news they authored', { skip: !databaseUrl }, async () => fixture(async ({ env, pool, user, request }) => {
+  const admin = await user('news-admin', 'google', 'admin');
+  const leader = await user('news-owner', 'google', 'admin');
+  const other = await user('news-other', 'google', 'leader');
+  const googleMember = await user('news-member', 'google');
+  const kakaoLeader = await user('news-kakao', 'kakao', 'leader');
+  const grantSql = (await readFile(new URL('../db/grant-leader.sql', import.meta.url), 'utf8'))
+    .replaceAll(":'leader_email'", '$1');
+  assert.equal((await pool.query(grantSql, [`${kakaoLeader.id}@test.invalid`])).rowCount, 0);
+  assert.deepEqual((await pool.query(grantSql, [`${leader.id}@test.invalid`])).rows, [{ user_id: leader.id, role: 'leader' }]);
+  assert.equal((await pool.query('SELECT 1 FROM admin_users WHERE user_id=$1', [leader.id])).rowCount, 0);
+  env.ADMIN_REGISTRATION_MODE = 'automatic';
+  assert.equal((await registerGoogleAdmin(pool, leader.id, 1)).role, 'leader');
+  assert.deepEqual(await (await request('/v1/admin/access', leader.cookie)).json(), { userId: leader.id, role: 'leader' });
+  assert.equal((await pool.query('SELECT 1 FROM admin_users WHERE user_id=$1', [leader.id])).rowCount, 0);
+  await denied(await request('/v1/admin/me', leader.cookie), 403, 'FORBIDDEN');
+  for (const path of ['/v1/admin/users', '/v1/admin/events', '/v1/admin/bulletins']) {
+    await denied(await request(path, leader.cookie), 403, 'FORBIDDEN');
+  }
+  env.ADMIN_REGISTRATION_MODE = 'approval';
+  await denied(await request('/v1/admin/access', googleMember.cookie), 403, 'FORBIDDEN');
+  await denied(await request('/v1/admin/news', kakaoLeader.cookie), 403, 'GOOGLE_LOGIN_REQUIRED');
+  assert.equal((await request('/v1/admin/access', admin.cookie)).status, 200);
+
+  const input = { title: '예배팀 새 소식', category: '예배', description: '함께 기도해요', contact: '예배팀 담당자',
+    applicationUrl: 'https://example.test/apply', startsOn: '2026-12-03', endsOn: '2026-12-06' };
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jcV0AAAAASUVORK5CYII=', 'base64');
+  const file = new File([png], 'news.png', { type: 'image/png' });
+  const write = (actor, values, files = [], id) => {
+    const body = new FormData();
+    body.set('news', JSON.stringify(values));
+    for (const image of files) body.append('image', image);
+    return request(`/v1/admin/news${id ? `/${id}` : ''}`, actor?.cookie, { method: id ? 'PATCH' : 'POST', body });
+  };
+  await denied(await write(null, input), 401, 'UNAUTHENTICATED');
+  await denied(await write(googleMember, input), 403, 'FORBIDDEN');
+  for (const invalid of [{ contact: ' ' }, { category: '다른 팀' }, { endsOn: null },
+    { startsOn: '2026-12-07' }, { applicationUrl: 'javascript:alert(1)' }, { applicationUrl: 'https:example.test' }]) {
+    await denied(await write(leader, { ...input, ...invalid }), 422, 'VALIDATION_ERROR');
+  }
+  await denied(await write(leader, input, [file, file]), 422, 'INVALID_MEDIA');
+  const created = await write(leader, input, [file]);
+  assert.equal(created.status, 201, await created.clone().text());
+  const { news: own } = await created.json();
+  const second = await write(other, { ...input, title: '미디어 장비 교육', category: '미디어',
+    applicationUrl: null, startsOn: null, endsOn: null });
+  assert.equal(second.status, 201, await second.clone().text());
+  const { news: theirs } = await second.json();
+
+  assert.equal((await (await request('/v1/admin/news', leader.cookie)).json()).items[0].id, own.id);
+  const list = await (await request('/v1/admin/news', admin.cookie)).json();
+  assert.equal(list.teams.length, 11);
+  assert.deepEqual(list.items.map(item => item.id), [theirs.id, own.id]);
+  const publicPage = await (await request('/v1/news?limit=1')).json();
+  assert.deepEqual(publicPage.items.map(item => item.id), [theirs.id]);
+  const next = await (await request(`/v1/news?limit=1&cursor=${publicPage.nextCursor}`)).json();
+  assert.deepEqual(next.items.map(item => item.id), [own.id]);
+  const { news: publicNews } = await (await request(`/v1/news/${own.id}`)).json();
+  assert.equal(publicNews.contact, input.contact);
+  assert.equal(publicNews.startsAt, '2026-12-02T15:00:00.000Z');
+  assert.equal(publicNews.version, undefined);
+  assert.equal(publicNews.authorId, undefined);
+  const image = await request(publicNews.imagePath);
+  assert.equal(image.headers.get('Content-Type'), 'image/png');
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+
+  const remove = (actor, item) => request(`/v1/admin/news/${item.id}`, actor.cookie, {
+    method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedVersion: item.version }),
+  });
+  await denied(await write(leader, { ...input, expectedVersion: theirs.version }, [], theirs.id), 404, 'NOT_FOUND');
+  await denied(await remove(leader, theirs), 404, 'NOT_FOUND');
+  const edited = await write(leader, { ...input, title: '예배팀 수정 소식', expectedVersion: own.version }, [], own.id);
+  assert.equal(edited.status, 200, await edited.clone().text());
+  const editedNews = (await edited.json()).news;
+  assert.equal(editedNews.imagePath, own.imagePath);
+  assert.equal(editedNews.title, '예배팀 수정 소식');
+  await denied(await remove(leader, own), 409, 'NEWS_CHANGED');
+  const replaced = await write(leader, { ...input, expectedVersion: editedNews.version }, [file], own.id);
+  assert.equal(replaced.status, 200, await replaced.clone().text());
+  const replacedNews = (await replaced.json()).news;
+  assert.notEqual(replacedNews.imagePath, own.imagePath);
+  await denied(await request(own.imagePath), 404, 'NOT_FOUND');
+  assert.equal((await request(replacedNews.imagePath)).status, 200);
+  assert.equal((await remove(leader, replacedNews)).status, 200);
+  await denied(await request(replacedNews.imagePath), 404, 'NOT_FOUND');
+  await denied(await request(`/v1/news/${own.id}`), 404, 'NOT_FOUND');
+  assert.equal((await remove(admin, theirs)).status, 200);
+}));

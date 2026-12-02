@@ -10,6 +10,7 @@ import { accountRoutes } from './account-routes.js';
 import { retreatRoutes } from './retreats.js';
 import { syncRoutes } from './event-sync-routes.js';
 import { scheduledBulletinSync, syncAdminRoutes } from './event-sync.js';
+import { newsRoutes } from './team-news.js';
 import { requireAdmin } from './event-users.js';
 import { getBulletin, getPromotionCalendarEvents, getSiteInfo, replaceBulletin, toWorshipItem, transaction, type WorshipItemRow } from './db.js';
 import { readImage } from './media.js';
@@ -35,7 +36,7 @@ app.use('*', async (c, next) => {
   c.header('X-Request-Id', requestId);
   // Use only known route groups. Paths and query strings can contain identifiers and OAuth codes.
   const route = path.startsWith('/api/auth/') ? 'auth'
-    : /^\/v1\/(account|account-merges|admin|bulletins|events|health|me|media|retreats|site-info|sync)(?:\/|$)/.exec(path)?.[1] ?? 'other';
+    : /^\/v1\/(account|account-merges|admin|bulletins|events|health|me|media|news|retreats|site-info|sync)(?:\/|$)/.exec(path)?.[1] ?? 'other';
   console.info('itda_api_request', { requestId, route, method: c.req.method, status: c.res.status,
     durationMs: Math.round(performance.now() - startedAt) });
 });
@@ -77,7 +78,10 @@ app.all('/api/auth/*', (c) => {
   return createAuth(c.env, c.get('pool')).handler(c.req.raw);
 });
 
-// Register before every subrouter so all current and future admin endpoints share this guard.
+// News editing and the role lookup use their own Google session and role guard.
+app.route('/v1', newsRoutes);
+
+// All remaining admin routes require full administrator access.
 app.use('/v1/admin/*', async (c, next) => {
   const member = await requireAdmin(c);
   c.set('adminUserId', member.userId);
