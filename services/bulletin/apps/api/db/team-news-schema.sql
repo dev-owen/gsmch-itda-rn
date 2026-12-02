@@ -1,5 +1,4 @@
--- Apply after event-schema.sql. This also upgrades existing member roles.
-BEGIN;
+-- Apply in one transaction after event-schema.sql. This also upgrades existing member roles.
 ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_role_check;
 ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('admin','leader','user'));
 
@@ -25,4 +24,3 @@ CREATE TABLE IF NOT EXISTS team_news (
 );
 
 CREATE INDEX IF NOT EXISTS team_news_author_sequence_idx ON team_news (author_id, sequence DESC);
-COMMIT;

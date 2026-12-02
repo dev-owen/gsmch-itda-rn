@@ -71,7 +71,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v leader_email='person@example.com' -f 
 API와 웹 배포 전에 잇다 DB에 `team-news-schema.sql`을 적용합니다. 기존 역할 제약을 갱신하고 팀 소식과 이미지를 저장할 테이블을 추가합니다.
 
 ```sh
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/db/team-news-schema.sql
+psql "$DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -f apps/api/db/team-news-schema.sql
 ```
 
 ## 추가·확장 API

@@ -487,7 +487,7 @@ test('team news is public and leaders can change only the news they authored', {
   await denied(await write(null, input), 401, 'UNAUTHENTICATED');
   await denied(await write(googleMember, input), 403, 'FORBIDDEN');
   for (const invalid of [{ contact: ' ' }, { category: '다른 팀' }, { endsOn: null },
-    { startsOn: '2026-12-07' }, { applicationUrl: 'javascript:alert(1)' }]) {
+    { startsOn: '2026-12-07' }, { applicationUrl: 'javascript:alert(1)' }, { applicationUrl: 'https:example.test' }]) {
     await denied(await write(leader, { ...input, ...invalid }), 422, 'VALIDATION_ERROR');
   }
   await denied(await write(leader, input, [file, file]), 422, 'INVALID_MEDIA');

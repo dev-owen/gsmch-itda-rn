@@ -10,12 +10,13 @@ import { MAX_IMAGE_BYTES, readImage } from './media.js';
 import type { AppEnv } from './types.js';
 
 const teams = ['예배', '제자', '국내선교', '해외선교', '중보기도', '셀', '새가족', '봉사', '미디어', '믿음의 모험', '재정'] as const;
+const applicationUrlError = '신청 링크는 http 또는 https 주소여야 합니다.';
 const newsInput = z.object({
   title: z.string().trim().min(1, '이름을 입력해 주세요.').max(120),
   category: z.enum(teams, { error: '팀을 선택해 주세요.' }),
   description: z.string().trim().min(1, '설명을 입력해 주세요.').max(5000),
   contact: z.string().trim().min(1, '문의를 입력해 주세요.').max(200),
-  applicationUrl: z.url({ protocol: /^https?$/, error: '신청 링크는 http 또는 https 주소여야 합니다.' }).max(2048).nullable(),
+  applicationUrl: z.url({ protocol: /^https?$/, error: applicationUrlError }).regex(/^https?:\/\//i, applicationUrlError).max(2048).nullable(),
   startsOn: z.iso.date().nullable(),
   endsOn: z.iso.date().nullable(),
   expectedVersion: versionInput.optional(),
