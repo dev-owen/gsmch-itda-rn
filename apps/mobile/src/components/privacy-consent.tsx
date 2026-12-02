@@ -1,12 +1,15 @@
 import { useState } from 'react';
-import { Linking, Pressable, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { useAction, useResource } from '@/hooks/use-resource';
 import { API_ORIGIN } from '@/services/config';
 import { request } from '@/services/transport';
 import { useSession } from '@/services/session';
 import { ApiError } from '@/services/errors';
-import { Badge, Body, Button, Card, ErrorState, LoadingState, Notice, Row, Screen, common } from './ui';
+import { AppIcon } from '@/components/app-icon';
+import { AppText as Text } from '@/components/app-text';
+import { palette } from '@/theme/tokens';
+import { Button, Card, ErrorState, LoadingState, Notice, Screen } from './ui';
 
 export const openPrivacyPolicy = () => Linking.openURL(`${API_ORIGIN}/privacy`);
 export const openDeletionRequest = () => Linking.openURL(`${API_ORIGIN}/account-deletion`);
@@ -15,18 +18,34 @@ export const loadPrivacyPolicy = () => request<{ version: string }>('/v1/privacy
 export function PrivacyAcknowledgement({ accepted, onChange }: { accepted: boolean; onChange: (value: boolean) => void }) {
   const action = useAction();
   return <>
-    <Body muted>카카오는 계정 식별자와 제공된 이름·이메일·프로필 사진을, Apple은 계정 식별자와 제공을 선택한 이름을 계정 확인에 사용합니다. 행사 신청 시 참가 이름과 신청·출석 상태를 운영에 사용합니다.</Body>
-    <Body muted>카카오 가입 시 이름과 성별을 내 정보에 저장합니다. 젊은이교회 성도가 선택한 또래는 성도 확인에 사용합니다.</Body>
-    <Body muted>계정과 동의 정보는 탈퇴할 때까지 보관합니다. 동의하지 않아도 공개 소식과 행사를 볼 수 있어요.</Body>
-    <Button label="개인정보 처리방침 보기" variant="ghost" busy={action.busy} onPress={() => void action.run(async () => { await openPrivacyPolicy(); })} />
+    <View style={styles.policyCopy}>
+      <Text style={styles.disclosure}>카카오는 계정 식별자와 제공된 이름·이메일·프로필 사진을, Apple은 계정 식별자와 제공을 선택한 이름을 계정 확인에 사용합니다. 행사 신청 시 참가 이름과 신청·출석 상태를 운영에 사용합니다.</Text>
+      <Text style={styles.disclosure}>카카오 가입 시 이름과 성별을 내 정보에 저장합니다. 젊은이교회 성도가 선택한 또래는 성도 확인에 사용합니다.</Text>
+      <Text style={styles.disclosure}>계정과 동의 정보는 탈퇴할 때까지 보관합니다. 동의하지 않아도 공개 소식과 행사를 볼 수 있어요.</Text>
+    </View>
+    <Button label="개인정보 처리방침 보기" compact icon="arrow-up-right" variant="ghost" busy={action.busy} onPress={() => void action.run(async () => { await openPrivacyPolicy(); })} />
     {action.error && <Notice danger>{action.error}</Notice>}
     <Pressable accessibilityRole="checkbox" accessibilityLabel="개인정보 수집·이용에 동의합니다. 필수"
-      accessibilityState={{ checked: accepted }} onPress={() => onChange(!accepted)}>
-      <Card><Row between><View style={common.grow}><Body>개인정보 수집·이용에 동의합니다</Body></View>
-        <Badge label={accepted ? '동의함' : '필수'} tone={accepted ? 'green' : 'muted'} /></Row></Card>
+      accessibilityState={{ checked: accepted }} onPress={() => onChange(!accepted)}
+      style={({ pressed }) => [styles.consent, accepted && styles.accepted, pressed && styles.pressed]}>
+      <View style={[styles.check, accepted && styles.checked]}>{accepted && <AppIcon name="check" size={14} color={palette.white} strokeWidth={2.5} />}</View>
+      <Text style={styles.consentLabel}>개인정보 수집·이용에 동의합니다</Text>
+      <Text style={styles.required}>필수</Text>
     </Pressable>
   </>;
 }
+
+const styles = StyleSheet.create({
+  policyCopy: { gap: 8 },
+  disclosure: { color: palette.muted, fontSize: 13, lineHeight: 21 },
+  consent: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 52, padding: 11, borderRadius: 14, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.stone },
+  accepted: { borderColor: palette.limeBorder, backgroundColor: palette.sage },
+  pressed: { opacity: 0.75 },
+  check: { width: 20, height: 20, borderRadius: 6, borderWidth: 1, borderColor: palette.muted, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' },
+  checked: { backgroundColor: palette.forest, borderColor: palette.forest },
+  consentLabel: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 20, fontWeight: '700', color: palette.ink },
+  required: { fontSize: 11, lineHeight: 18, fontWeight: '700', color: palette.forest },
+});
 
 export function PrivacyConsentScreen() {
   const [acceptedVersion, setAcceptedVersion] = useState<string>();

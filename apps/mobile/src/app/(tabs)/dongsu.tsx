@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { AppText as Text } from '@/components/app-text';
 import { AppIcon } from '@/components/app-icon';
 import { CommunityArtwork } from '@/components/community-artwork';
+import { GreenGradient } from '@/components/green-gradient';
 import { api } from '@/services/api';
 import { useResource } from '@/hooks/use-resource';
 import { RetreatSchedule } from '@/components/retreat-ui';
@@ -14,12 +15,13 @@ const monthDay = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone:
 
 export default function DongsuScreen() {
   const resource = useResource(useCallback(() => api.getRetreatHome(), []));
-  if (resource.loading && !resource.data) return <Screen eyebrow="NEHEMIAH WINTER RETREAT" title="느동수"><LoadingState label="함께할 겨울 이야기를 불러오고 있어요" /></Screen>;
-  if (resource.error || !resource.data) return <Screen eyebrow="NEHEMIAH WINTER RETREAT" title="느동수"><ErrorState message={resource.error || '수련회 안내를 불러오지 못했습니다.'} onRetry={() => void resource.reload()} /></Screen>;
+  if (resource.loading && !resource.data) return <Screen title="느동수"><LoadingState label="수련회 안내를 불러오고 있어요" /></Screen>;
+  if (resource.error || !resource.data) return <Screen title="느동수"><ErrorState message={resource.error || '수련회 안내를 불러오지 못했습니다.'} onRetry={() => void resource.reload()} /></Screen>;
   if ('announcement' in resource.data) {
     const { title, slogan, meaning, scriptureReference } = resource.data.announcement;
     return <Screen title={title} refreshing={resource.loading} onRefresh={() => void resource.reload()}>
       <Card style={styles.hero}>
+        <GreenGradient light />
         <Text accessibilityRole="header" style={styles.theme}>{slogan}</Text>
         <Body>{meaning}</Body>
         <View style={styles.scriptureRow}>
@@ -33,11 +35,12 @@ export default function DongsuScreen() {
   const apply = () => { const path = camp.registrationPath.startsWith('/retreats/') ? camp.registrationPath : '/retreats/nehemiah-winter/apply'; router.push(path as never); };
   const applyLabel = camp.isDemo ? '가상 수련회 신청하기' : `${camp.shortName} 신청하기`;
   const year = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric' }).format(new Date(camp.startsAt));
-  return <Screen eyebrow="우리, 함께 떠나요" title="느헤미야 동계수련회" subtitle="말씀과 쉼으로 채우는 따뜻한 겨울." refreshing={resource.loading} onRefresh={() => void resource.reload()}>
+  return <Screen title="느헤미야 동계수련회" refreshing={resource.loading} onRefresh={() => void resource.reload()}>
     <Card style={styles.hero}>
-      <View style={styles.heroTop}><View style={styles.heroLabel}><AppIcon name="tent" size={16} color={palette.accent} /><Text style={styles.kicker}>우리의 겨울 이야기</Text></View>{camp.isDemo && <Badge label="가상 행사" tone="gold" />}</View>
+      <GreenGradient light />
+      {camp.isDemo && <Badge label="가상 행사" tone="gold" />}
       <View style={styles.heroMain}>
-        <View style={styles.heroWords}><Text style={styles.theme}>{camp.theme.replace(/,\s*/, ',\n')}</Text><Text style={styles.heroCaption}>말씀 앞에서 새로워지는{`\n`}우리의 겨울, 우리의 공동체.</Text></View>
+        <View style={styles.heroWords}><Text accessibilityRole="header" style={styles.theme}>{camp.theme.replace(/,\s*/, ',\n')}</Text></View>
         <CommunityArtwork variant="retreat" compact style={styles.heroArtwork} />
       </View>
       <View style={styles.scriptureRow}><View style={styles.scriptureIcon}><AppIcon name="book" size={17} color={palette.forest} /></View><View style={styles.scriptureWords}><Text style={styles.scripture}>“{camp.scripture.excerpt}”</Text><Text style={styles.reference}>{camp.scripture.reference}</Text></View></View>
@@ -64,14 +67,10 @@ export default function DongsuScreen() {
   </Screen>;
 }
 const styles = StyleSheet.create({
-  hero: { backgroundColor: palette.peach, borderColor: palette.peach, padding: 22, gap: 24, borderRadius: 30 },
-  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 9 },
-  heroLabel: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 18, backgroundColor: palette.surface },
-  kicker: { color: palette.accent, fontSize: 12, lineHeight: 19, fontWeight: '600' },
+  hero: { backgroundColor: palette.sage, borderColor: palette.border, padding: 20, gap: 16, borderRadius: 26, overflow: 'hidden' },
   heroMain: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 },
   heroWords: { flex: 1, flexBasis: 145, minWidth: 145, gap: 16 },
-  theme: { color: palette.ink, fontSize: 30, lineHeight: 43, fontWeight: '700', letterSpacing: -0.8 },
-  heroCaption: { color: palette.accent, fontSize: 14, lineHeight: 24 },
+  theme: { color: palette.forestDark, fontSize: 28, lineHeight: 38, fontWeight: '800', letterSpacing: -0.8 },
   heroArtwork: { width: 108, height: 146, borderRadius: 54, borderWidth: 4, borderColor: palette.surface },
   scriptureRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, backgroundColor: palette.surface, borderRadius: 20, padding: 16 },
   scriptureIcon: { width: 35, height: 35, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: palette.sageLight },
