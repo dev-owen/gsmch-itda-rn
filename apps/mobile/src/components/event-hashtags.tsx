@@ -32,7 +32,7 @@ export function EventHashtags({ tags }: { tags: readonly string[] | undefined })
 }
 
 /**
- * Filter chip that carries its team colour (Etsy-style colour swatch chip): a colour dot and tint
+ * Filter chip that carries its team colour (Etsy-style colour chip): coloured # text on a tint
  * when idle, filled with the colour and a check when selected, so each team reads at a glance.
  */
 export function HashtagChip({ tag, count, selected, onPress }: { tag: string; count?: number; selected: boolean; onPress: () => void }) {
@@ -40,18 +40,17 @@ export function HashtagChip({ tag, count, selected, onPress }: { tag: string; co
   return <Pressable accessibilityRole="button" accessibilityLabel={`#${tag}${count !== undefined ? `, ${count}개` : ''}`}
     accessibilityState={{ selected }} aria-pressed={Platform.OS === 'web' ? selected : undefined} onPress={onPress}
     style={({ pressed }) => [styles.chip, { backgroundColor: selected ? color : color + '14', borderColor: selected ? color : color + '33' }, count === 0 && !selected && styles.empty, pressed && styles.pressed]}>
-    {selected ? <AppIcon name="check" size={14} color={palette.white} /> : <View style={[styles.swatch, { backgroundColor: color }]} />}
+    {selected && <AppIcon name="check" size={14} color={palette.white} />}
     <Text style={[styles.chipText, { color: selected ? palette.white : color }]}>#{tag}</Text>
     {count !== undefined && <Text style={[styles.chipCount, { color: selected ? palette.white : color }]}>{count}</Text>}
   </Pressable>;
 }
 
 const styles = StyleSheet.create({
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 13, borderRadius: 20, borderWidth: 1 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1 },
   pressed: { opacity: 0.75 },
   // A tag with nothing in the current period stays tappable but steps back.
   empty: { opacity: 0.5 },
-  swatch: { width: 9, height: 9, borderRadius: 5 },
   chipText: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
   chipCount: { fontSize: 13, lineHeight: 20, fontWeight: '700', opacity: 0.75, fontVariant: ['tabular-nums'] },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
