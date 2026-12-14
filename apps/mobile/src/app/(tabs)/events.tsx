@@ -7,6 +7,7 @@ import { AppIcon } from '@/components/app-icon';
 import { useLaunchContentReady } from '@/components/app-launch';
 import { CompactEventCard } from '@/components/compact-event-card';
 import { EventCalendar, type CalendarSelection } from '@/components/event-calendar';
+import { CompactNewsCard } from '@/components/team-news-card';
 import { UpcomingRail } from '@/components/upcoming-rail';
 import { Button, Chip, EmptyState, ErrorState, LoadingState, Screen } from '@/components/ui';
 import { filterEvents, listEventHashtags, upcomingEvents, weekRangeLabel, type EventPeriod } from '@/domain/event-discovery';
@@ -27,7 +28,8 @@ export default function EventsScreen() {
   const { user } = useSession();
   const scope = `${user?.id || 'public'}:${user?.isMemberVerified}:${user?.role}:${user?.status}`;
   const resource = useResource(useCallback(() => api.listEvents({ period: 'all' }), []), scope);
-  useLaunchContentReady(scope, !resource.loading);
+  const news = useResource(api.listNews);
+  useLaunchContentReady(scope, !resource.loading && !news.loading);
   const now = useNow();
   // List first (search + filters ready), calendar one tap away.
   const [view, setView] = useState<'calendar' | 'list'>('list');
@@ -37,11 +39,13 @@ export default function EventsScreen() {
   const [selectedHashtag, setHashtag] = useState<string | null>(null);
   const [period, setPeriod] = useState<EventPeriod>('week');
   const events = useMemo(() => resource.data ?? [], [resource.data]);
+  // Leader-written team news joins the rail, search and list; the calendar stays for church events.
+  const items = useMemo(() => [...events, ...(news.data ?? [])], [events, news.data]);
   const hashtags = useMemo(() => listEventHashtags(events), [events]);
   const hashtag = selectedHashtag && hashtags.includes(selectedHashtag) ? selectedHashtag : null;
-  const railEvents = useMemo(() => upcomingEvents(events, now), [events, now]);
-  const filtered = useMemo(() => filterEvents(events, { period, hashtag, query }, now), [events, hashtag, period, query, now]);
-  const periodCounts = useMemo(() => Object.fromEntries(periods.map(item => [item.value, filterEvents(events, { period: item.value, hashtag, query }, now).length])) as Record<EventPeriod, number>, [events, hashtag, query, now]);
+  const railEvents = useMemo(() => upcomingEvents(items, now), [items, now]);
+  const filtered = useMemo(() => filterEvents(items, { period, hashtag, query }, now), [items, hashtag, period, query, now]);
+  const periodCounts = useMemo(() => Object.fromEntries(periods.map(item => [item.value, filterEvents(items, { period: item.value, hashtag, query }, now).length])) as Record<EventPeriod, number>, [items, hashtag, query, now]);
   const filtering = !!query.trim() || !!hashtag;
   // Searching or picking a filter always shows matching results, whichever view was open.
   const showList = view === 'list' || filtering;
@@ -56,7 +60,8 @@ export default function EventsScreen() {
     setView('list');
   }
 
-  return <Screen refreshing={resource.loading && !!resource.data} onRefresh={() => void resource.reload()}>
+  const refresh = () => { void resource.reload(); void news.reload(); };
+  return <Screen refreshing={(resource.loading && !!resource.data) || (news.loading && !!news.data)} onRefresh={refresh}>
     <View style={styles.header}>
       <View style={styles.headerCopy}>
         <View style={styles.brandLine}>
@@ -108,11 +113,14 @@ export default function EventsScreen() {
         {hashtags.map(tag => <Chip key={tag} label={`#${tag}`} selected={hashtag === tag} onPress={() => setHashtag(hashtag === tag ? null : tag)} />)}
       </ScrollView>
       {showList && period === 'week' && !filtering && <Text style={styles.dateRange}>{weekRangeLabel(now)}</Text>}
+      {news.error && <ErrorState message="팀 소식을 불러오지 못했어요." onRetry={() => void news.reload()} />}
 
       {resource.loading && !resource.data ? <LoadingState label="교회 일정을 불러오고 있어요" /> : resource.error ? <ErrorState message={resource.error} onRetry={() => void resource.reload()} />
         : !showList ? <EventCalendar events={events} now={now} selection={calendarSelection} onSelect={setCalendarSelection} />
         : filtered.length > 0 ? <View style={styles.feed} accessibilityLiveRegion="polite">
-          {filtered.map(event => <CompactEventCard key={event.id} event={event} now={now} />)}
+          {filtered.map(item => 'contact' in item
+            ? <CompactNewsCard key={`news:${item.id}`} news={item} />
+            : <CompactEventCard key={item.id} event={item} now={now} />)}
         </View> : <EmptyState
           title={filtering ? '조건에 맞는 소식이 없어요' : period === 'week' ? '이번 7일은 등록된 일정이 없어요' : period === 'past' ? '아직 지난 소식이 없어요' : '다음 만남을 준비하고 있어요'}
           description={filtering ? '검색어, 기간 또는 해시태그를 바꿔 다시 찾아보세요.' : period === 'week' ? '전체 소식에서 앞으로의 만남을 확인할 수 있어요.' : '새로운 소식이 등록되면 이곳에서 확인할 수 있어요.'}

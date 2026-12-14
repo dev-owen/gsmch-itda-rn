@@ -82,7 +82,8 @@ test('hashtag chips use actual tags and compose with search and period', () => {
   assert.deepEqual(ids(filterEvents(events, { ...filters, hashtag: '셀' }, now)), ['셀 OT']);
   assert.deepEqual(ids(filterEvents(events, { ...filters, period: 'all', hashtag: '믿음의 모험', query: '모집' }, now)), ['모험원 모집']);
   assert.deepEqual(ids(filterEvents(events, { ...filters, period: 'past', hashtag: '셀' }, now)), ['지난 셀 모임']);
-  assert.deepEqual(ids(filterEvents(events, { ...filters, period: 'all', query: '#셀' }, now)), ['셀 OT']);
+  // Searching "all" also reaches past items, matching team news search.
+  assert.deepEqual(ids(filterEvents(events, { ...filters, period: 'all', query: '#셀' }, now)), ['지난 셀 모임', '셀 OT']);
 });
 
 test('week labels cross month and year boundaries using Seoul dates', () => {

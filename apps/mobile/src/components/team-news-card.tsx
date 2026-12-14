@@ -6,7 +6,7 @@ import { AppText as Text } from '@/components/app-text';
 import { formatDate } from '@/components/event-card';
 import type { TeamNews } from '@/domain/types';
 import { API_ORIGIN } from '@/services/config';
-import { palette } from '@/theme/tokens';
+import { elevation, palette } from '@/theme/tokens';
 
 export function formatNewsPeriod(news: TeamNews) {
   if (!news.startsAt) return null;
@@ -58,7 +58,7 @@ const styles = StyleSheet.create({
   featuredTitle: { color: palette.forestDark, fontSize: 24, lineHeight: 33, fontWeight: '800' },
   category: { color: palette.forest, fontSize: 13, lineHeight: 20, fontWeight: '700' },
   action: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 5 },
-  compact: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 100, padding: 14, borderRadius: 22, backgroundColor: palette.surface },
+  compact: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 84, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, ...elevation.card },
   thumbnail: { width: 52, height: 60, borderRadius: 12, backgroundColor: palette.sageLight, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, gap: 4 },
   title: { color: palette.ink, fontSize: 16, lineHeight: 25, fontWeight: '700' },
