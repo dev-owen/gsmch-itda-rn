@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Keyboard, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { Image } from 'expo-image';
-import { router, useFocusEffect, useIsFocused, useNavigation } from 'expo-router';
+import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -22,74 +22,58 @@ import { palette } from '@/theme/tokens';
 const total = ministryTeams.length;
 const slideGap = 10;
 const neighbors = [-1, 0, 1];
-const photoInterval = 1000;
-const photoTransition = 280;
+const photoTransition = 220;
 
 function teamIndex(page: number) {
   return ((page % total) + total) % total;
 }
 
+/**
+ * One large photo with a "3 / 5" counter and a thumbnail strip underneath (corner photo strip,
+ * Mindtrip collage). Every photo is visible at a glance and one tap away; nothing auto-rotates,
+ * so people can look at a photo for as long as they like. Tapping the left or right edge of the
+ * photo steps through, like a story.
+ */
 function TeamPhotos({ team, active }: { team: MinistryTeam; active: boolean }) {
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const focused = useIsFocused();
   const reducedMotion = useReducedMotion();
   const photos = team.photos ?? [];
   const count = photos.length;
   const selected = Math.min(index, Math.max(0, count - 1));
   const photo = photos[selected];
-  const playing = count > 1 && !paused && !reducedMotion;
-  const rotating = active && focused && playing;
-  const nextUrl = rotating ? photos[(selected + 1) % count]?.url : undefined;
+  const nextUrl = count > 1 ? photos[(selected + 1) % count]?.url : undefined;
 
   useEffect(() => {
-    if (!rotating) return;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const updateTimer = (state: typeof AppState.currentState) => {
-      clearInterval(timer);
-      if (state === 'active') {
-        timer = setInterval(() => setIndex(current => (Math.min(current, count - 1) + 1) % count), photoInterval);
-      }
-    };
-    const subscription = AppState.addEventListener('change', updateTimer);
-    updateTimer(AppState.currentState);
-    return () => {
-      clearInterval(timer);
-      subscription.remove();
-    };
-  }, [count, rotating]);
+    if (active && nextUrl) void Image.prefetch(nextUrl, 'memory-disk').catch(() => {});
+  }, [active, nextUrl]);
 
-  useEffect(() => {
-    if (rotating && nextUrl && AppState.currentState === 'active') {
-      void Image.prefetch(nextUrl, 'memory-disk').catch(() => {});
-    }
-  }, [nextUrl, rotating]);
+  const step = (direction: number) => setIndex(current => (Math.min(current, count - 1) + direction + count) % count);
 
-  function stepPhoto(direction: number) {
-    setPaused(true);
-    setIndex(current => (Math.min(current, count - 1) + direction + count) % count);
-  }
-
-  return <>
-    <Image source={photo?.url ?? team.photo} accessibilityLabel={photo?.altText ?? `${team.name} 사역 사진`}
-      accessible={active} draggable={false} cachePolicy="memory-disk" transition={count > 1 && !reducedMotion ? photoTransition : 0}
-      style={styles.photo} contentFit="cover" />
-    {count > 1 && <View style={styles.photoNavigation}>
-      <Pressable accessibilityRole="button" accessibilityLabel="이전 사진" onPress={() => stepPhoto(-1)}
-        style={({ pressed }) => [styles.arrow, pressed && styles.pressed]}>
-        <AppIcon name="chevron-left" size={16} />
-      </Pressable>
-      <Text accessibilityLiveRegion={playing ? 'none' : 'polite'} style={styles.counter}>사진 {selected + 1} / {count}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="다음 사진" onPress={() => stepPhoto(1)}
-        style={({ pressed }) => [styles.arrow, pressed && styles.pressed]}>
-        <AppIcon name="chevron-right" size={16} />
-      </Pressable>
-      {!reducedMotion && <Pressable accessibilityRole="button" accessibilityLabel={paused ? '사진 자동 재생' : '사진 자동 재생 일시정지'}
-        onPress={() => setPaused(value => !value)} style={({ pressed }) => [styles.arrow, styles.playback, pressed && styles.pressed]}>
-        <Text style={styles.counter}>{paused ? '재생' : '일시정지'}</Text>
-      </Pressable>}
+  return <View>
+    <View style={styles.photoFrame}>
+      <Image source={photo?.url ?? team.photo} accessibilityLabel={photo?.altText ?? `${team.name} 사역 사진`}
+        accessible={active} draggable={false} cachePolicy="memory-disk" transition={count > 1 && !reducedMotion ? photoTransition : 0}
+        style={styles.photo} contentFit="cover" />
+      {count > 1 && <>
+        <Pressable accessibilityRole="button" accessibilityLabel="이전 사진" onPress={() => step(-1)} style={[styles.photoZone, styles.photoZoneLeft]} />
+        <Pressable accessibilityRole="button" accessibilityLabel="다음 사진" onPress={() => step(1)} style={[styles.photoZone, styles.photoZoneRight]} />
+        <View style={styles.photoCounter} pointerEvents="none">
+          <Text accessibilityLiveRegion="polite" style={styles.photoCounterText}>{selected + 1} / {count}</Text>
+        </View>
+      </>}
+    </View>
+    {/* Up to five photos fit in one row, so the strip never fights the team swipe gesture. */}
+    {count > 1 && <View style={styles.thumbs}>
+      {photos.map((item, itemIndex) => {
+        const current = itemIndex === selected;
+        return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`사진 ${itemIndex + 1} / ${count}${item.altText ? `, ${item.altText}` : ''}`}
+          accessibilityState={{ selected: current }} onPress={() => setIndex(itemIndex)}
+          style={({ pressed }) => [styles.thumb, current && styles.thumbSelected, pressed && styles.pressed]}>
+          <Image source={item.url} cachePolicy="memory-disk" contentFit="cover" draggable={false} style={[styles.thumbImage, !current && styles.thumbIdle]} />
+        </Pressable>;
+      })}
     </View>}
-  </>;
+  </View>;
 }
 
 function TeamSlide({ team, page, active, width, position }: {
@@ -275,19 +259,22 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 13, lineHeight: 20, color: palette.forestDark, fontWeight: '700' },
   carousel: { gap: 10 },
   navigation: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 9 },
-  arrow: { height: 44, width: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border },
   pressed: { opacity: 0.68 },
-  pagination: { alignItems: 'center', gap: 5 },
-  counter: { fontSize: 13, lineHeight: 18, color: palette.muted, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  dots: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: palette.limeBorder },
-  activeDot: { width: 15, backgroundColor: palette.forest },
   viewport: { overflow: 'hidden' },
   card: { borderRadius: 24, borderColor: palette.border, borderWidth: 1, overflow: 'hidden', backgroundColor: palette.surface },
   adjacentCard: { position: 'absolute', top: 0, left: 0, right: 0 },
-  photoNavigation: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 10, paddingTop: 5 },
-  playback: { width: 'auto', minWidth: 70, paddingHorizontal: 10 },
-  photo: { width: '100%', aspectRatio: 1.65, backgroundColor: palette.sage },
+  photoFrame: { position: 'relative' },
+  photo: { width: '100%', aspectRatio: 1.45, backgroundColor: palette.sage },
+  photoZone: { position: 'absolute', top: 0, bottom: 0, width: '35%' },
+  photoZoneLeft: { left: 0 },
+  photoZoneRight: { right: 0 },
+  photoCounter: { position: 'absolute', right: 12, bottom: 12, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14, backgroundColor: 'rgba(17, 33, 24, 0.68)' },
+  photoCounterText: { color: palette.white, fontSize: 12, lineHeight: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  thumbs: { flexDirection: 'row', gap: 8, paddingHorizontal: 17, paddingTop: 12 },
+  thumb: { flex: 1, maxWidth: 64, aspectRatio: 1, borderRadius: 14, borderWidth: 2, borderColor: 'transparent', padding: 2 },
+  thumbSelected: { borderColor: palette.forest },
+  thumbImage: { width: '100%', height: '100%', borderRadius: 10, backgroundColor: palette.sage },
+  thumbIdle: { opacity: 0.6 },
   cardContent: { padding: 17, gap: 18 },
   intro: { gap: 6 },
   teamName: { fontSize: 25, lineHeight: 34, fontWeight: '800', letterSpacing: -0.65, color: palette.forestDark },
