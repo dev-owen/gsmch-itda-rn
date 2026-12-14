@@ -53,17 +53,10 @@ test('session-create hook rejects merged/deleting users and starts new app users
   });
 });
 
-test('automatic registration runs inside the verified Google session-create hook only', async () =>
+test('a Google login only stamps identity, including with the retired automatic setting', async () =>
   withHook({ auth_version: 7, status: 'active' }, async (hook, queries) => {
-    const input = { userId: 'verified-user', authVersion: 999, authProviderId: 'google' };
-    const google = await hook(input, { path: '/callback/google' });
-    assert.equal(google.data.authVersion, 7);
-    assert.equal(google.data.authProviderId, 'google');
-    assert.equal(queries.length, 2);
-    assert.match(queries[1].sql, /INSERT INTO app_users/);
-    assert.match(queries[1].sql, /INSERT INTO admin_users/);
-    assert.deepEqual(queries[1].values, ['verified-user', 7]);
-    await hook(input, { path: '/callback/kakao' });
-    await hook(input, { path: '/get-session', body: { provider: 'google' } });
-    assert.equal(queries.length, 4);
+    const result = await hook({ userId: 'verified-user' }, { path: '/callback/google' });
+    assert.equal(result.data.authProviderId, 'google');
+    assert.equal(queries.length, 1);
+    assert.doesNotMatch(queries[0].sql, /INSERT|UPDATE/);
   }, { ADMIN_REGISTRATION_MODE: 'automatic' }));

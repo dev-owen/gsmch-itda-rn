@@ -49,3 +49,11 @@ $$;
 DROP TRIGGER IF EXISTS auth_account_member_lock ON "account";
 CREATE TRIGGER auth_account_member_lock BEFORE INSERT OR UPDATE OR DELETE ON "account"
   FOR EACH ROW EXECUTE FUNCTION auth_account_lock_member();
+
+CREATE TABLE IF NOT EXISTS native_login_exchanges (
+  code_hash text PRIMARY KEY,
+  challenge text NOT NULL,
+  cookie text NOT NULL,
+  expires_at timestamptz NOT NULL DEFAULT (now() + interval '90 seconds')
+);
+CREATE INDEX IF NOT EXISTS native_login_expiry ON native_login_exchanges(expires_at);

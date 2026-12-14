@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS app_users (
 ALTER TABLE app_users ADD COLUMN IF NOT EXISTS privacy_policy_version text;
 ALTER TABLE app_users ADD COLUMN IF NOT EXISTS privacy_consented_at timestamptz;
 ALTER TABLE app_users ADD COLUMN IF NOT EXISTS signup_completed_at timestamptz;
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS member_information_consented_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -61,6 +62,10 @@ CREATE TABLE IF NOT EXISTS events (
   CHECK (category = 'recruitment' OR starts_at IS NULL OR registration_closes_at IS NULL OR registration_closes_at <= starts_at)
 );
 
+ALTER TABLE events ADD COLUMN IF NOT EXISTS deleted_at timestamptz
+  CONSTRAINT events_deleted_hidden CHECK (deleted_at IS NULL OR publication_status = 'hidden');
+ALTER TABLE events ADD COLUMN IF NOT EXISTS photo_key uuid;
+
 CREATE TABLE IF NOT EXISTS registrations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL REFERENCES app_users(user_id) ON DELETE CASCADE,
@@ -86,7 +91,21 @@ CREATE INDEX IF NOT EXISTS events_promotion ON events (source_promotion_id) WHER
 CREATE INDEX IF NOT EXISTS registrations_user ON registrations (user_id,status,created_at DESC,id);
 CREATE INDEX IF NOT EXISTS registrations_roster ON registrations (event_id,status,attendance_status,id);
 
--- Existing bulletin administrators remain administrators in the shared application.
+-- Approvals carry a scope. Unclassified legacy grants require operator review.
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS access_scope text
+  CHECK (access_scope IN ('content','members'));
+
+-- Older installations cannot distinguish automatic grants from manual approvals.
+UPDATE app_users SET role='user',version=version+1
+  WHERE role='admin' AND NOT EXISTS (
+    SELECT 1 FROM admin_users a WHERE a.user_id=app_users.user_id AND a.access_scope IS NOT NULL);
+
 INSERT INTO app_users (user_id,name,role)
-  SELECT user_id,'','admin' FROM admin_users
+  SELECT user_id,'','admin' FROM admin_users WHERE access_scope IS NOT NULL
   ON CONFLICT (user_id) DO UPDATE SET role='admin';
+
+ALTER TABLE events ADD COLUMN IF NOT EXISTS hashtags text[] NOT NULL DEFAULT '{}'
+  CHECK (cardinality(hashtags) <= 11 AND array_position(hashtags, NULL) IS NULL
+    AND hashtags <@ ARRAY['예배', '제자', '국내선교', '해외선교', '새가족', '중보기도', '재정', '셀', '믿음의 모험', '봉사', '미디어']::text[]);
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS cell_name text CHECK (char_length(cell_name) BETWEEN 1 AND 80);
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS team_name text CHECK (char_length(team_name) BETWEEN 1 AND 80);

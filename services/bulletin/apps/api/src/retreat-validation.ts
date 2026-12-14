@@ -17,18 +17,23 @@ export const retreatRegistrationInput = z.object({
     context.addIssue({ code: 'custom', path: ['departureNote'], message: '출발 예정 시각을 입력해 주세요.' });
   }
 });
+const affiliation = z.string().trim().max(80).refine(value => !/[\p{Cc}\p{Cs}]/u.test(value), '사용할 수 없는 문자가 포함되어 있습니다.')
+  .nullable().transform(value => value?.normalize('NFC') || null).optional();
 export const profilePatchInput = z.object({
   name: z.string().trim().min(1).max(50).transform(value => value.normalize('NFC')).optional(),
   peerGroup: peerGroupInput.nullable().optional(), gender: genderInput.nullable().optional(),
   phoneNumber: phoneNumberInput.nullable().optional(),
+  cellName: affiliation, teamName: affiliation,
 }).strict().refine(value => Object.keys(value).length > 0, '변경할 정보를 입력해 주세요.');
 
 const signupPeerGroup = /^(?:(?:9[3-9]|0[0-8])또래|사역자|기타)$/;
-export const kakaoSignupInput = z.object({
+export const signupProfileInput = z.object({
   name: z.string().trim().min(1, '이름을 입력해 주세요.').max(50).transform(value => value.normalize('NFC')),
   gender: z.enum(['male', 'female'], { error: '남자 또는 여자를 선택해 주세요.' }),
   notChurchMember: z.boolean(),
   peerGroup: z.string().regex(signupPeerGroup, '목록에서 또래를 선택해 주세요.').nullable(),
+  phoneNumber: phoneNumberInput.optional(),
+  memberInformationConsent: z.literal(true, { error: '성도 정보 수집·이용에 별도로 동의해 주세요.' }),
 }).strict().refine(value => value.notChurchMember === (value.peerGroup === null), {
   path: ['peerGroup'], message: '또래 또는 젊은이교회 성도가 아님을 선택해 주세요.',
 });

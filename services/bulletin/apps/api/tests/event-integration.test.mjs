@@ -29,6 +29,7 @@ async function fixture(run) {
     await pool.query(await readFile(new URL('../db/event-schema.sql', import.meta.url), 'utf8'));
     const user = async (id, fields = {}) => {
       await pool.query('INSERT INTO app_users (user_id,name,role,is_member_verified) VALUES ($1,$1,$2,$3)', [id, fields.role || 'user', fields.verified || false]);
+      if (fields.role === 'admin') await pool.query("INSERT INTO admin_users(user_id,access_scope) VALUES ($1,'members')", [id]);
       return { userId: id, authVersion: 1 };
     };
     const event = async (fields = {}) => (await pool.query(`INSERT INTO events
@@ -144,9 +145,11 @@ test('PostgreSQL events: stale event versions require re-confirmation and hidden
   const created = await apply(actor, current);
   await pool.query("UPDATE events SET publication_status='hidden',lifecycle_status='cancelled' WHERE id=$1", [target.id]);
   const closed = (await pool.query('SELECT * FROM events')).rows[0];
+  closed.external_links = [{ label: '참여 안내', url: 'https://example.org/apply' }];
   const view = registrationView(created.registration, closed);
   assert.equal(view.effectiveStatus, 'event_cancelled');
   assert.equal(view.event.memberDetails, undefined);
+  assert.equal(view.event.externalLinks, undefined);
 }));
 
 test('PostgreSQL events HTTP: anonymous field whitelist, private visibility, pagination and protected routes use the real server', { skip: !databaseUrl }, async () => fixture(async ({ pool, event }) => {

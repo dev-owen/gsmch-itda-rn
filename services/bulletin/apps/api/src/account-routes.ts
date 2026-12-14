@@ -1,9 +1,10 @@
+import { nativeDestination } from './native-login.js';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z, ZodError } from 'zod';
 import { authOrigins, createAuth } from './auth.js';
 import { isAccountCallbackAllowed, isAccountOriginAllowed } from './account-security.js';
-import { getMember, requireAdmin, requireAppMember, type AppMember } from './event-users.js';
+import { getMember, requireMemberAdmin, requireAppMember, type AppMember } from './event-users.js';
 import { AccountError, approveMerge, cancelOperation, confirmDeletion, confirmMerge,
   prepareOperation, previewDeletion, previewMerge, proveMerge, readOperation, readRecentProof,
   unlinkLogin, verifyOperationToken } from './account-store.js';
@@ -70,12 +71,12 @@ accountRoutes.get('/account/session', guarded(async (c) => {
     return c.json({ user: { id: actor.userId }, provider: actor.authProviderId }, 200, noStore);
   }
   const row = (await c.get('pool').query<MemberRow>('SELECT * FROM app_users WHERE user_id=$1', [actor.userId])).rows[0];
-  return c.json({ user: memberView(row), provider: actor.authProviderId }, 200, noStore);
+  return c.json({ user: { ...memberView(row), role: actor.role }, provider: actor.authProviderId }, 200, noStore);
 }));
 
 accountRoutes.post('/me/privacy-consent', guarded(async (c) => {
   const actor = await requireAppMember(c);
-  const input = z.object({ version: z.string().max(20), accepted: z.literal(true) }).strict().parse(await c.req.json());
+  const input = z.object({ version: z.string().max(20), accepted: z.literal(true), ageConfirmed: z.literal(true) }).strict().parse(await c.req.json());
   if (input.version !== PRIVACY_VERSION) throw new AccountError(409, 'PRIVACY_VERSION_CHANGED', '처리방침이 변경되었습니다. 최신 방침을 다시 확인해 주세요.');
   if (!actor.privacyConsented && !await recordPrivacyConsent(c.get('pool'), actor.userId, actor.authVersion)) {
     if (!(await requireAppMember(c)).privacyConsented) throw new AccountError(409, 'ACCOUNT_CHANGED', '계정 상태가 변경되었습니다. 다시 시도해 주세요.');
@@ -98,13 +99,14 @@ accountRoutes.post('/me/login-methods/link', guarded(async (c) => {
   await readRecentProof(c.get('pool'), actor);
   const input = linkSchema.parse(await c.req.json());
   const callbackURL = input.callbackURL ?? '/account/login-methods';
-  if (!isAccountCallbackAllowed(callbackURL, authOrigins(c.env))) {
+  const native = URL.canParse(callbackURL) && nativeDestination(new URL(callbackURL), c.env.BETTER_AUTH_URL);
+  if (!(native && native.action === 'link') && !isAccountCallbackAllowed(callbackURL, authOrigins(c.env))) {
     throw new AccountError(422, 'INVALID_CALLBACK_URL', '앱의 계정 설정 화면으로만 돌아갈 수 있습니다.');
   }
   const url = new URL(c.req.url); url.pathname = '/api/auth/link-social'; url.search = '';
   const headers = new Headers(c.req.raw.headers); headers.set('Content-Type', 'application/json');
   return createAuth(c.env, c.get('pool')).handler(new Request(url, { method: 'POST', headers,
-    body: JSON.stringify({ provider: input.provider, callbackURL }) }));
+    body: JSON.stringify({ provider: input.provider, callbackURL, ...(native && { errorCallbackURL: callbackURL }) }) }));
 }));
 
 accountRoutes.post('/me/login-methods/:accountId/unlink', guarded(async (c) => {
@@ -146,7 +148,7 @@ accountRoutes.post('/account-merges/:id/cancel', guarded(async (c) =>
 
 accountRoutes.post('/admin/account-merges/:id/approve', guarded(async (c) => {
   const input = approveSchema.parse(await c.req.json());
-  return c.json(await approveMerge(c.get('pool'), operationId(c), input.snapshotHash, await requireAdmin(c)), 200, noStore);
+  return c.json(await approveMerge(c.get('pool'), operationId(c), input.snapshotHash, await requireMemberAdmin(c)), 200, noStore);
 }));
 
 accountRoutes.post('/me/delete/prepare', guarded(async (c) => {

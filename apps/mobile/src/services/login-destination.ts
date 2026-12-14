@@ -1,3 +1,5 @@
+import type { MobileProvider } from '@/domain/types';
+
 const appOrigin = 'https://itda.invalid';
 
 export function safeLoginDestination(value: string | undefined) {
@@ -9,6 +11,11 @@ export function safeLoginDestination(value: string | undefined) {
   } catch {
     return '/account';
   }
+}
+
+export function postLoginDestination(returnTo: string | undefined, provider?: MobileProvider) {
+  const destination = safeLoginDestination(returnTo);
+  return provider === 'kakao' && destination !== '/account/delete' ? '/events' : destination;
 }
 
 export function profileCompletionRoute(returnTo: string) {

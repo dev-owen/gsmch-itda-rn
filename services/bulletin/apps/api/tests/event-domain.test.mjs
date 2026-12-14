@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eventInput, registrationInput, publicEvent, memberEvent, registrationWindow } from '../.test-dist/event-domain.js';
+import { eventInput, registrationInput, publicEvent, adminEvent, memberEvent, registrationWindow } from '../.test-dist/event-domain.js';
 import { getMember } from '../.test-dist/event-users.js';
 
 const row = {
@@ -48,4 +48,14 @@ test('anonymous membership lookups return without initializing auth or touching 
   const context = { req: { raw: new Request('http://localhost/v1/events') }, get: () => { throw new Error('anonymous request touched database'); } };
   assert.equal(await getMember(context), null);
   await assert.rejects(() => getMember(context, { required: true }), { code: 'UNAUTHENTICATED', status: 401 });
+});
+
+test('external links require HTTPS and legacy links remain available for admin correction', () => {
+  const safe = { label: '신청', url: 'https://example.org/form' };
+  const old = { label: '이전 안내', url: 'http://example.org/old' };
+  assert.equal(eventInput.safeParse({ title: '소식', externalLinks: [old] }).success, false);
+  const event = { ...row, external_links: [old, safe] };
+  assert.deepEqual(publicEvent(event).externalLinks, [safe]);
+  assert.deepEqual(memberEvent(event).externalLinks, [safe]);
+  assert.deepEqual(adminEvent(event).externalLinks, [old, safe]);
 });

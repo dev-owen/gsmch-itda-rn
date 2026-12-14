@@ -8,21 +8,23 @@ import { WelcomeArtwork } from '@/components/welcome-artwork';
 import { useSession } from '@/services/session';
 import { useAction, useResource } from '@/hooks/use-resource';
 import { Body, Button, Card, ErrorState, LoadingState, Notice, Screen } from '@/components/ui';
-import { loadPrivacyPolicy, PrivacyAcknowledgement, PrivacyConsentScreen } from '@/components/privacy-consent';
+import { ConsentCheckbox, loadPrivacyPolicy, PrivacyAcknowledgement, PrivacyConsentScreen } from '@/components/privacy-consent';
 import type { MobileProvider } from '@/domain/types';
 import { ApiError } from '@/services/errors';
-import { profileCompletionRoute, safeLoginDestination } from '@/services/login-destination';
+import { postLoginDestination, profileCompletionRoute, safeLoginDestination } from '@/services/login-destination';
 import { palette } from '@/theme/tokens';
 
 export default function SignInScreen() {
   const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
-  const { user, needsKakaoProfile, signIn, authErrorCode } = useSession();
+  const { user, signupProvider, signIn, authErrorCode } = useSession();
   const action = useAction();
   const policy = useResource(loadPrivacyPolicy);
   const [acceptedVersion, setAcceptedVersion] = useState<string>();
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [appleAvailable, setAppleAvailable] = useState(false);
-  const destination = safeLoginDestination(returnTo);
-  const deletionSignIn = destination === '/account/delete';
+  const [loginProvider, setLoginProvider] = useState<MobileProvider>();
+  const requestedDestination = safeLoginDestination(returnTo);
+  const deletionSignIn = requestedDestination === '/account/delete';
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
     let active = true;
@@ -31,17 +33,20 @@ export default function SignInScreen() {
   }, []);
   const version = policy.data?.version;
   const accepted = !!version && acceptedVersion === version;
-  const canSignIn = deletionSignIn || accepted && !policy.loading && !policy.error;
+  const canSignIn = deletionSignIn || accepted && ageConfirmed && !policy.loading && !policy.error;
   const login = (provider: MobileProvider) => void action.run(async () => {
     if (!canSignIn) return;
-    try { await signIn(provider, destination, deletionSignIn ? undefined : version); }
+    setLoginProvider(provider);
+    try { await signIn(provider, requestedDestination, deletionSignIn ? undefined : version); }
     catch (error) {
+      setLoginProvider(undefined);
       if (error instanceof ApiError && error.code === 'PRIVACY_CONSENT_REQUIRED') await policy.reload();
       throw error;
     }
   });
   if (user || deletionSignIn && authErrorCode === 'PRIVACY_CONSENT_REQUIRED') {
-    return <Redirect href={needsKakaoProfile && !deletionSignIn ? profileCompletionRoute(destination) : destination as never} />;
+    const destination = postLoginDestination(requestedDestination, loginProvider);
+    return <Redirect href={signupProvider && !deletionSignIn ? profileCompletionRoute(destination) : destination as never} />;
   }
   if (!deletionSignIn && authErrorCode === 'PRIVACY_CONSENT_REQUIRED') return <PrivacyConsentScreen />;
   return <Screen back>
@@ -49,12 +54,13 @@ export default function SignInScreen() {
       <GreenGradient light />
       <WelcomeArtwork style={styles.artwork} />
       <Text accessibilityRole="header" style={styles.title}>{deletionSignIn ? '삭제할 계정 확인하기' : '잇다에 오신 걸 환영해요'}</Text>
-      {!deletionSignIn && <Text style={styles.subtitle}>로그인하고 행사에 신청해 보세요.</Text>}
+      {!deletionSignIn && <Text style={styles.subtitle}>공개 행사의 신청 안내 링크는 로그인 없이 열 수 있어요.</Text>}
     </View>
     <Card>
       {!deletionSignIn && <Text accessibilityRole="header" style={styles.cardTitle}>개인정보 수집·이용 동의</Text>}
       {deletionSignIn ? <Body>잇다에 가입할 때 사용한 로그인 수단을 선택해 주세요.</Body> : policy.loading ? <LoadingState /> : policy.error ? <ErrorState message={policy.error} onRetry={() => void policy.reload()} /> :
-        <PrivacyAcknowledgement accepted={accepted} onChange={value => setAcceptedVersion(value ? version : undefined)} />}
+        <><PrivacyAcknowledgement accepted={accepted} onChange={value => setAcceptedVersion(value ? version : undefined)} />
+          <ConsentCheckbox label="만 14세 이상입니다" accepted={ageConfirmed} onChange={setAgeConfirmed} disabled={action.busy} /></>}
       <Button label="카카오로 계속하기" variant="kakao" disabled={!canSignIn} busy={action.busy} onPress={() => login('kakao')} />
       {appleAvailable && <View pointerEvents={canSignIn && !action.busy ? 'auto' : 'none'}
         accessibilityElementsHidden={!canSignIn || action.busy} style={!canSignIn || action.busy ? styles.disabledApple : undefined}>

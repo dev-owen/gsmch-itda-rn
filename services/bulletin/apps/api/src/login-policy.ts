@@ -1,3 +1,4 @@
+import { nativeDestination } from './native-login.js';
 import type { Bindings } from './types.js';
 
 type LoginEnvironment = Pick<Bindings, 'WEB_ORIGIN' | 'EXTRA_TRUSTED_ORIGINS' | 'MOBILE_APP_ORIGIN' | 'BETTER_AUTH_URL'>;
@@ -35,6 +36,7 @@ function parseCallback(callback: unknown, env: LoginEnvironment): URL | null {
 export function classifyLoginCallback(callback: unknown, env: LoginEnvironment): LoginClient | null {
   const url = parseCallback(callback, env);
   if (!url) return null;
+  if (nativeDestination(url, env.BETTER_AUTH_URL)) return 'mobile';
   if (url.protocol === 'http:' || url.protocol === 'https:') {
     const trusted = [env.WEB_ORIGIN, env.BETTER_AUTH_URL, ...(env.EXTRA_TRUSTED_ORIGINS || '').split(',').map(value => value.trim())];
     if (!trusted.some(value => {
@@ -69,6 +71,9 @@ export function assertLoginPolicy(input: LoginInput, env: LoginEnvironment): Log
     : input.provider === 'kakao' || (input.provider === 'apple' && input.appleNative && !['http:', 'https:'].includes(callback.protocol));
   if (!validProvider) throw new LoginPolicyError(403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH',
     client === 'mobile' ? '카카오 또는 iOS 앱의 Apple 로그인을 이용해 주세요.' : '관리자 웹에서는 Google로만 로그인할 수 있습니다.');
+  if (input.provider === 'kakao' && !['https:', 'http:'].includes(callback.protocol)) {
+    throw new LoginPolicyError(400, 'INVALID_LOGIN_CALLBACK', '최신 앱으로 업데이트하고 다시 로그인해 주세요.');
+  }
   for (const [kind, callback] of [['newUser', input.newUserCallbackURL], ['error', input.errorCallbackURL]] as const) {
     if (callback === undefined) continue;
     // Better Auth supplies this internal HTTP error page when a flow has no custom error callback.

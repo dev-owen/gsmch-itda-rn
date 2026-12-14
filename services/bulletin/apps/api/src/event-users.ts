@@ -1,6 +1,5 @@
 import type { Context } from 'hono';
 import { createAuth } from './auth.js';
-import { automaticAdminRegistration, registerGoogleAdmin } from './admin-registration.js';
 import type { AppEnv } from './types.js';
 import { ensureActiveMember, EventError, iso, type MemberRow } from './event-domain.js';
 import { isAppProvider } from './login-policy.js';
@@ -14,6 +13,9 @@ export type AppMember = {
   authProviderId: string;
   profileImageUrl: string | null;
   privacyConsented: boolean;
+  adminScope?: 'content' | 'members' | null;
+  signupCompleted: boolean;
+  memberInformationConsented: boolean;
 };
 
 function kakaoImageUrl(image: string | null | undefined): string | null {
@@ -37,30 +39,24 @@ export async function getMember(c: Context<AppEnv>, options: { required?: boolea
   }
   // Auth owns identity mapping. App membership is initialized once, never from provider metadata roles.
   await pool.query(`INSERT INTO app_users (user_id, name, role)
-    VALUES ($1,$2,CASE WHEN EXISTS (SELECT 1 FROM admin_users WHERE user_id=$1) THEN 'admin' ELSE 'user' END)
+    VALUES ($1,$2,CASE WHEN EXISTS (SELECT 1 FROM admin_users WHERE user_id=$1 AND access_scope IS NOT NULL) THEN 'admin' ELSE 'user' END)
     ON CONFLICT (user_id) DO NOTHING`, [result.user.id, (result.user.name || '').trim().slice(0, 50)]);
-  let row = (await pool.query<MemberRow>('SELECT * FROM app_users WHERE user_id=$1', [result.user.id])).rows[0];
+  const row = (await pool.query<MemberRow & { access_scope: AppMember['adminScope'] }>(
+    'SELECT m.*,a.access_scope FROM app_users m LEFT JOIN admin_users a USING(user_id) WHERE m.user_id=$1', [result.user.id])).rows[0];
   const session = result.session as typeof result.session & { authVersion?: number; authProviderId?: string };
   const authVersion = typeof session.authVersion === 'number' ? session.authVersion : 1;
   if (!row || row.status !== 'active' || row.auth_version !== authVersion) {
     if (!options.required) return null;
     ensureActiveMember(row, { userId: result.user.id, authVersion });
   }
-  // Backfill sessions issued before automatic registration was enabled.
-  if (session.authProviderId === 'google' && row.role === 'user' && automaticAdminRegistration(c.env)) {
-    const promoted = await registerGoogleAdmin(pool, result.user.id, authVersion);
-    if (!promoted) {
-      if (!options.required) return null;
-      throw new EventError(401, 'SESSION_EXPIRED', '다시 로그인해 주세요.');
-    }
-    row = promoted;
-  }
-  return { userId: row.user_id, name: row.name, role: row.role, isMemberVerified: row.is_member_verified,
+  // Leaders keep their role for team news; other web roles need an approved admin scope.
+  return { userId: row.user_id, name: row.name, role: row.role === 'leader' ? 'leader' : row.access_scope ? row.role : 'user', adminScope: row.access_scope, isMemberVerified: row.is_member_verified,
     memberVerificationRevokedAt: iso(row.member_verification_revoked_at), status: row.status,
     mergedIntoUserId: row.merged_into_user_id, version: row.version, authVersion,
     sessionId: session.id, sessionCreatedAt: iso(session.createdAt)!, authProviderId: session.authProviderId || '',
     profileImageUrl: session.authProviderId === 'kakao' ? kakaoImageUrl(result.user.image) : null,
-    privacyConsented: row.privacy_policy_version === PRIVACY_VERSION };
+    privacyConsented: row.privacy_policy_version === PRIVACY_VERSION, signupCompleted: !!row.signup_completed_at,
+    memberInformationConsented: !!row.member_information_consented_at };
 }
 
 /** Public reads may personalize for a consenting app user. */
@@ -81,6 +77,14 @@ export async function requireUser(c: Context<AppEnv>): Promise<AppMember & { acc
   return { ...member, access: 'user' };
 }
 
+export async function requireRegistrationUser(c: Context<AppEnv>) {
+  const member = await requireUser(c);
+  if (member.authProviderId === 'kakao' && (!member.signupCompleted || !member.memberInformationConsented)) {
+    throw new EventError(428, 'APP_SIGNUP_REQUIRED', '가입 정보를 확인하고 성도 정보 수집·이용에 별도로 동의해 주세요.');
+  }
+  return member;
+}
+
 export async function requireGoogleMember(c: Context<AppEnv>): Promise<AppMember> {
   const member = (await getMember(c, { required: true, fresh: true }))!;
   if (member.authProviderId !== 'google') throw new EventError(403, 'GOOGLE_LOGIN_REQUIRED', '관리자 기능은 Google로 다시 로그인해 주세요.');
@@ -90,5 +94,11 @@ export async function requireGoogleMember(c: Context<AppEnv>): Promise<AppMember
 export async function requireAdmin(c: Context<AppEnv>): Promise<AppMember> {
   const member = await requireGoogleMember(c);
   if (member.role !== 'admin') throw new EventError(403, 'FORBIDDEN', '관리자 권한이 필요합니다.');
+  return member;
+}
+
+export async function requireMemberAdmin(c: Context<AppEnv>) {
+  const member = await requireAdmin(c);
+  if (member.adminScope !== 'members') throw new EventError(403, 'MEMBER_ADMIN_REQUIRED', '회원 관리 승인이 필요합니다.');
   return member;
 }

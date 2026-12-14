@@ -19,21 +19,24 @@ export type MemberRow = {
   user_id: string; name: string; role: 'admin' | 'leader' | 'user'; is_member_verified: boolean;
   member_verification_revoked_at: Date | string | null; verification_requested_at: Date | string | null;
   status: 'active' | 'merged' | 'deleting'; merged_into_user_id: string | null; version: number; auth_version: number;
+  cell_name?: string | null; team_name?: string | null;
   peer_group?: string | null; gender?: Gender | null; phone_number?: string | null;
   privacy_policy_version?: string | null;
   signup_completed_at?: Date | string | null;
+  member_information_consented_at?: Date | string | null;
 };
 // User API calls must obey ownership/deadlines even when the account also has an admin role.
 export type Actor = { userId: string; authVersion: number; access?: 'user' };
 export type EventRow = {
   id: string; title: string; category: 'event' | 'recruitment'; description: string; member_details: string;
+  external_links?: EventLink[]; hashtags?: EventHashtag[]; photo_key?: string | null;
   location: string; target: string; starts_at: Date | string | null; ends_at: Date | string | null; all_day: boolean;
   visibility: 'public' | 'members'; requires_member_verification: boolean;
   publication_status: 'draft' | 'published' | 'hidden'; lifecycle_status: 'active' | 'cancelled' | 'completed';
   registration_enabled: boolean; registration_opens_at: Date | string | null; registration_closes_at: Date | string | null;
   cancellation_closes_at: Date | string | null; source_promotion_id: string | null;
   version: number; created_at: Date | string; updated_at: Date | string; cancelled_at: Date | string | null;
-  completed_at: Date | string | null; server_now?: Date | string;
+  completed_at: Date | string | null; deleted_at?: Date | string | null; server_now?: Date | string;
   source_system?: string | null; source_id?: string | null; source_identity_key?: string | null;
   source_snapshot_identity_key?: string | null; source_bulletin_id?: string | null; source_bulletin_date?: string | null;
   source_url?: string | null; sync_mode?: 'manual' | 'automatic'; source_snapshot?: SourceFields | null;
@@ -53,10 +56,31 @@ const name = z.string().trim().min(1).refine((value) => [...value].length <= 50,
 const time = z.iso.datetime({ offset: true }).nullable();
 export const versionInput = z.number().int().min(1);
 export const nameInput = name;
-export const eventInput = z.object({
-  title: z.string().trim().min(1).max(160), category: z.enum(['event', 'recruitment']).default('event'),
-  description: z.string().trim().max(10000).default(''), memberDetails: z.string().trim().max(10000).default(''),
-  location: z.string().trim().max(300).default(''), target: z.string().trim().max(300).default(''),
+function eventText(max: number, min = 0) {
+  return z.string().trim().min(min).max(max)
+    .refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value), '사용할 수 없는 문자가 포함되어 있습니다.');
+}
+export const eventHashtags = ['예배', '제자', '국내선교', '해외선교', '새가족', '중보기도', '재정', '셀', '믿음의 모험', '봉사', '미디어'] as const;
+type EventHashtag = (typeof eventHashtags)[number];
+const eventLinkInput = z.strictObject({
+  label: eventText(80, 1),
+  url: z.string().trim().max(2000).refine((value) => {
+    if (!/^https:\/\//i.test(value) || /[\s\\\p{Cc}\p{Cs}]/u.test(value)) return false;
+    try {
+      const url = new URL(value);
+      return !url.username && !url.password;
+    } catch { return false; }
+  }, '사용자 인증 정보가 없는 HTTPS 링크를 입력해 주세요.'),
+});
+type EventLink = z.infer<typeof eventLinkInput>;
+export const eventFieldSchema = z.strictObject({
+  title: eventText(160, 1), category: z.enum(['event', 'recruitment']).default('event'),
+  description: eventText(10000).default(''), memberDetails: eventText(10000).default(''),
+  hashtags: z.array(z.enum(eventHashtags)).max(eventHashtags.length).refine(tags => new Set(tags).size === tags.length,
+    '중복된 해시태그가 있습니다.').default([]),
+  externalLinks: z.array(eventLinkInput).max(10).refine((links) =>
+    new Set(links.map(link => link.url)).size === links.length, '중복된 외부 링크가 있습니다.').default([]),
+  location: eventText(300).default(''), target: eventText(300).default(''),
   startsAt: time.default(null), endsAt: time.default(null), allDay: z.boolean().default(false),
   visibility: z.enum(['public', 'members']).default('public'), requiresMemberVerification: z.boolean().default(false),
   publicationStatus: z.enum(['draft', 'published', 'hidden']).default('draft'),
@@ -64,7 +88,8 @@ export const eventInput = z.object({
   registrationEnabled: z.boolean().default(false), registrationOpensAt: time.default(null),
   registrationClosesAt: time.default(null), cancellationClosesAt: time.default(null),
   sourcePromotionId: z.uuid().nullable().default(null), expectedVersion: versionInput.optional(),
-}).strict().superRefine((event, context) => {
+});
+export const eventInput = eventFieldSchema.superRefine((event, context) => {
   const invalid = (path: string, message: string) => context.addIssue({ code: 'custom', path: [path], message });
   if (event.endsAt && (!event.startsAt || Date.parse(event.endsAt) < Date.parse(event.startsAt))) invalid('endsAt', '종료는 시작 이후로 설정해 주세요.');
   if (event.registrationEnabled && !event.registrationClosesAt) invalid('registrationClosesAt', '신청 마감을 입력해 주세요.');
@@ -91,19 +116,28 @@ export function registrationWindow(event: EventRow, at = new Date()): 'unavailab
   return 'open';
 }
 
-// Deliberately construct both representations: database rows never become API objects by spreading.
-export function publicEvent(event: EventRow, at = new Date()) {
+// Registration history keeps a summary even when an event is no longer visible.
+function eventSummary(event: EventRow, at = new Date()) {
   return { id: event.id, title: event.title, category: event.category, description: event.description,
-    location: event.location, target: event.target, startsAt: iso(event.starts_at), endsAt: iso(event.ends_at), allDay: event.all_day,
+    hashtags: event.hashtags ?? [], location: event.location, target: event.target, startsAt: iso(event.starts_at), endsAt: iso(event.ends_at), allDay: event.all_day,
     visibility: event.visibility, requiresMemberVerification: event.requires_member_verification,
     publicationStatus: event.publication_status, lifecycleStatus: event.lifecycle_status,
     registrationStatus: registrationWindow(event, at), registrationOpensAt: iso(event.registration_opens_at),
     registrationClosesAt: iso(event.registration_closes_at), cancellationClosesAt: iso(event.cancellation_closes_at), version: event.version,
     isDemo: !!event.is_demo, ...(event.id === DEMO_EVENT_ID ? { retreatSlug: RETREAT_SLUG } : {}),
-    ...(event.source_url ? { sourceUrl: event.source_url } : {}) };
+    ...(eventLinkInput.shape.url.safeParse(event.source_url).success ? { sourceUrl: event.source_url! } : {}) };
+}
+export function publicEvent(event: EventRow, at = new Date()) {
+  return { ...eventSummary(event, at), externalLinks: (event.external_links ?? []).filter(link => eventLinkInput.safeParse(link).success),
+    ...(event.photo_key ? { photoPath: `/v1/events/${event.id}/photo/${event.photo_key}` } : {}) };
 }
 export function memberEvent(event: EventRow, at = new Date()) { return { ...publicEvent(event, at), memberDetails: event.member_details }; }
-export function adminEvent(event: EventRow) { return { ...memberEvent(event), registrationEnabled: event.registration_enabled,
+export function announcementEvent(event: EventRow, includeMemberDetails = false) {
+  const announcement = { ...event, registration_enabled: false, registration_opens_at: null,
+    registration_closes_at: null, cancellation_closes_at: null, requires_member_verification: false };
+  return includeMemberDetails ? memberEvent(announcement) : publicEvent(announcement);
+}
+export function adminEvent(event: EventRow) { return { ...memberEvent(event), externalLinks: event.external_links ?? [], registrationEnabled: event.registration_enabled,
   sourcePromotionId: event.source_promotion_id, createdAt: iso(event.created_at), updatedAt: iso(event.updated_at),
   source: { kind: event.source_system ? 'bulletin' as const : 'manual' as const,
     syncMode: event.sync_mode || 'manual', lastSyncedAt: iso(event.source_synced_at), missing: !!event.source_missing,
@@ -112,7 +146,7 @@ export function adminEvent(event: EventRow) { return { ...memberEvent(event), re
 
 /** Exact input allowlist: admin metadata must never enter the strict event-write schema. */
 export function editableEvent(event: EventRow): EventInput {
-  return { ...sourceFieldsFromEvent(event), memberDetails: event.member_details, visibility: event.visibility,
+  return { ...sourceFieldsFromEvent(event), memberDetails: event.member_details, externalLinks: event.external_links ?? [], hashtags: event.hashtags ?? [], visibility: event.visibility,
     requiresMemberVerification: event.requires_member_verification, publicationStatus: event.publication_status,
     lifecycleStatus: event.lifecycle_status, registrationEnabled: event.registration_enabled,
     registrationOpensAt: iso(event.registration_opens_at), registrationClosesAt: iso(event.registration_closes_at),
@@ -129,30 +163,65 @@ export function normalizedSourceFields(fields: SourceFields): SourceFields {
 export function sameSourceFields(a: SourceFields, b: SourceFields) {
   return JSON.stringify(normalizedSourceFields(a)) === JSON.stringify(normalizedSourceFields(b));
 }
-export async function updateEventForAdmin(pool: Pool, actor: Actor, id: string, body: unknown): Promise<EventRow> {
-  return transaction(pool, async (client) => {
-    const admin = ensureActiveMember((await lockMembers(client, [actor.userId]))[0], actor);
-    if (admin.role !== 'admin') throw new EventError(403, 'FORBIDDEN', '관리자 권한이 필요합니다.');
-    const current = (await client.query<EventRow>('SELECT * FROM events WHERE id=$1 FOR UPDATE', [id])).rows[0];
-    if (!current) throw new EventError(404, 'NOT_FOUND', '행사를 찾을 수 없습니다.');
-    const input = eventInput.parse({ ...editableEvent(current), ...z.record(z.string(), z.unknown()).parse(body) });
-    if (input.expectedVersion !== current.version) throw new EventError(409, 'EVENT_CHANGED', '변경된 행사를 다시 확인해 주세요.');
-    if (current.lifecycle_status !== 'active' && input.lifecycleStatus !== current.lifecycle_status) throw new EventError(409, 'EVENT_CLOSED', '취소·종료한 행사를 다시 열 수 없습니다.');
-    const sourceEdited = !!current.source_system && !sameSourceFields(sourceFieldsFromEvent(current), input);
-    const sourcePending = !!current.source_snapshot && (!sameSourceFields(current.source_snapshot, input) || !!current.source_review_required);
-    return (await client.query<EventRow>(`UPDATE events SET title=$2,category=$3,description=$4,member_details=$5,
+// The caller already holds the app_users row lock. Keep approval stable until this write commits.
+export async function checkAdminGrant(client: PoolClient, admin: MemberRow, membersOnly = false) {
+  if (admin.role !== 'admin') throw new EventError(403, 'FORBIDDEN', '관리자 권한이 필요합니다.');
+  const grant = await client.query<{ access_scope: string }>(`SELECT access_scope FROM admin_users
+    WHERE user_id=$1 AND access_scope IS NOT NULL FOR SHARE`, [admin.user_id]);
+  if (!grant.rows.length) throw new EventError(403, 'FORBIDDEN', '관리자 승인이 필요합니다.');
+  if (membersOnly && grant.rows[0].access_scope !== 'members') throw new EventError(403, 'MEMBER_ADMIN_REQUIRED', '회원 관리 승인이 필요합니다.');
+}
+
+export async function requireLockedEventAdmin(client: PoolClient, actor: Actor) {
+  const admin = ensureActiveMember((await lockMembers(client, [actor.userId]))[0], actor);
+  await checkAdminGrant(client, admin);
+  return admin;
+}
+
+function eventParameters(input: EventInput, externalLinks = input.externalLinks) {
+  return [input.title, input.category, input.description, input.memberDetails, input.location, input.target,
+    input.startsAt, input.endsAt, input.allDay, input.visibility, input.requiresMemberVerification,
+    input.publicationStatus, input.lifecycleStatus, input.registrationEnabled, input.registrationOpensAt,
+    input.registrationClosesAt, input.cancellationClosesAt, input.sourcePromotionId, JSON.stringify(externalLinks), input.hashtags];
+}
+
+export async function insertEvent(client: PoolClient, input: EventInput) {
+  const parameters = eventParameters(input);
+  return (await client.query<EventRow>(`INSERT INTO events
+    (title,category,description,member_details,location,target,starts_at,ends_at,all_day,visibility,
+     requires_member_verification,publication_status,lifecycle_status,registration_enabled,registration_opens_at,
+     registration_closes_at,cancellation_closes_at,source_promotion_id,external_links,hashtags,cancelled_at,completed_at)
+    VALUES (${parameters.map((_, index) => `$${index + 1}`).join(',')},
+      CASE WHEN $13='cancelled' THEN now() END, CASE WHEN $13='completed' THEN now() END) RETURNING *`,
+  parameters)).rows[0];
+}
+
+export async function patchEvent(client: PoolClient, id: string, body: unknown) {
+  const current = (await client.query<EventRow>('SELECT * FROM events WHERE id=$1 FOR UPDATE', [id])).rows[0];
+  if (!current || current.deleted_at) throw new EventError(404, 'NOT_FOUND', '행사를 찾을 수 없습니다.');
+  const patch = z.record(z.string(), z.unknown()).parse(body);
+  const preserveLinks = !Object.hasOwn(patch, 'externalLinks');
+  const input = eventInput.parse({ ...editableEvent(current), externalLinks: [], ...patch });
+  if (input.expectedVersion !== current.version) throw new EventError(409, 'EVENT_CHANGED', '변경된 행사를 다시 확인해 주세요.');
+  if (current.lifecycle_status !== 'active' && input.lifecycleStatus !== current.lifecycle_status) throw new EventError(409, 'EVENT_CLOSED', '취소·종료한 행사를 다시 열 수 없습니다.');
+  const sourceEdited = !!current.source_system && !sameSourceFields(sourceFieldsFromEvent(current), input);
+  const sourcePending = !!current.source_snapshot && (!sameSourceFields(current.source_snapshot, input) || !!current.source_review_required);
+  return (await client.query<EventRow>(`UPDATE events SET title=$2,category=$3,description=$4,member_details=$5,
       location=$6,target=$7,starts_at=$8,ends_at=$9,all_day=$10,visibility=$11,requires_member_verification=$12,
       publication_status=$13,lifecycle_status=$14,registration_enabled=$15,registration_opens_at=$16,
-      registration_closes_at=$17,cancellation_closes_at=$18,source_promotion_id=$19,version=version+1,updated_at=now(),
+      registration_closes_at=$17,cancellation_closes_at=$18,source_promotion_id=$19,external_links=$20,hashtags=$21,version=version+1,updated_at=now(),
       cancelled_at=CASE WHEN $14='cancelled' THEN COALESCE(cancelled_at,now()) ELSE cancelled_at END,
       completed_at=CASE WHEN $14='completed' THEN COALESCE(completed_at,now()) ELSE completed_at END,
-      sync_mode=CASE WHEN $20 THEN 'manual' ELSE sync_mode END,
-      source_pending=CASE WHEN $20 THEN $21 ELSE source_pending END,
-      source_sync_error=CASE WHEN $20 THEN CASE WHEN $21 THEN 'MANUAL_CHANGES' ELSE NULL END ELSE source_sync_error END
-      WHERE id=$1 RETURNING *`, [id, input.title, input.category, input.description, input.memberDetails,
-      input.location, input.target, input.startsAt, input.endsAt, input.allDay, input.visibility, input.requiresMemberVerification,
-      input.publicationStatus, input.lifecycleStatus, input.registrationEnabled, input.registrationOpensAt,
-      input.registrationClosesAt, input.cancellationClosesAt, input.sourcePromotionId, sourceEdited, sourcePending])).rows[0];
+      sync_mode=CASE WHEN $22 THEN 'manual' ELSE sync_mode END,
+      source_pending=CASE WHEN $22 THEN $23 ELSE source_pending END,
+      source_sync_error=CASE WHEN $22 THEN CASE WHEN $23 THEN 'MANUAL_CHANGES' ELSE NULL END ELSE source_sync_error END
+      WHERE id=$1 RETURNING *`, [id, ...eventParameters(input, preserveLinks ? current.external_links ?? [] : input.externalLinks), sourceEdited, sourcePending])).rows[0];
+}
+
+export async function updateEventForAdmin(pool: Pool, actor: Actor, id: string, body: unknown): Promise<EventRow> {
+  return transaction(pool, async (client) => {
+    await requireLockedEventAdmin(client, actor);
+    return patchEvent(client, id, body);
   });
 }
 export function registrationView(row: RegistrationRow, event?: EventRow) {
@@ -161,7 +230,7 @@ export function registrationView(row: RegistrationRow, event?: EventRow) {
     effectiveStatus: event?.lifecycle_status === 'cancelled' ? 'event_cancelled' : row.status,
     attendanceStatus: row.attendance_status, confirmationCode: row.confirmation_code, version: row.version,
     createdAt: iso(row.created_at), confirmedAt: iso(row.confirmed_at), cancelledAt: iso(row.cancelled_at), checkedAt: iso(row.checked_at),
-    ...(event ? { event: publicEvent(event) } : {}), ...(answers ? { retreatSlug: RETREAT_SLUG, answers } : {}) };
+    ...(event ? { event: eventSummary(event) } : {}), ...(answers ? { retreatSlug: RETREAT_SLUG, answers } : {}) };
 }
 /** Answer fields are only attached to authenticated owner/admin registration responses. */
 export function retreatAnswersView(raw: unknown): RetreatAnswers | null {
@@ -177,18 +246,21 @@ export function retreatAnswersView(raw: unknown): RetreatAnswers | null {
 export function memberView(row: MemberRow) { return { id: row.user_id, name: row.name, role: row.role,
   isMemberVerified: row.is_member_verified, verificationRequestedAt: iso(row.verification_requested_at), version: row.version,
   signupCompleted: !!row.signup_completed_at,
+  memberInformationConsented: !!row.member_information_consented_at,
   peerGroup: row.peer_group || null, gender: row.gender || null, phoneNumber: row.phone_number || null }; }
 
 export async function updateMemberProfile(pool: Pool, actor: Actor, body: unknown): Promise<MemberRow> {
-  const { peerGroup, gender, ...input } = profilePatchInput.parse(body);
+  const { name, peerGroup, gender, phoneNumber, ...input } = profilePatchInput.parse(body);
   return transaction(pool, async (client) => {
     const current = ensureActiveMember((await lockMembers(client, [actor.userId]))[0], actor);
-    // Older app versions include both read-only fields in every profile save.
-    if ((peerGroup !== undefined && peerGroup !== (current.peer_group || null))
-      || (gender !== undefined && gender !== (current.gender || null))) {
-      throw new EventError(422, 'PROFILE_FIELDS_READ_ONLY', '또래와 성별은 마이페이지에서 변경할 수 없어요.');
+    // Older versions may still send the original values in a profile save.
+    if ((name !== undefined && name !== current.name)
+      || (peerGroup !== undefined && peerGroup !== (current.peer_group || null))
+      || (gender !== undefined && gender !== (current.gender || null))
+      || (phoneNumber !== undefined && phoneNumber !== (current.phone_number || null))) {
+      throw new EventError(422, 'PROFILE_FIELDS_READ_ONLY', '기본 정보 변경은 관리자에게 요청해 주세요.');
     }
-    const fields = { name: 'name', phoneNumber: 'phone_number' } as const;
+    const fields = { cellName: 'cell_name', teamName: 'team_name' } as const;
     const keys = Object.keys(input) as Array<keyof typeof fields>;
     if (keys.length === 0) return current;
     const parameters = [actor.userId, ...keys.map((key) => input[key])];
@@ -224,6 +296,7 @@ async function lockedRegistration(client: PoolClient, actor: Actor, id: string) 
   const users = await lockMembers(client, [actor.userId, reference.user_id]);
   const current = ensureActiveMember(users.find((row) => row.user_id === actor.userId), actor);
   const member = actor.access === 'user' ? { ...current, role: 'user' as const } : current;
+  if (member.role === 'admin') await checkAdminGrant(client, member, true);
   if (reference.user_id !== actor.userId && member.role !== 'admin') throw new EventError(403, 'FORBIDDEN', '본인의 신청만 변경할 수 있습니다.');
   const event = await lockEvent(client, reference.event_id);
   const row = (await client.query<RegistrationRow>('SELECT * FROM registrations WHERE id = $1 FOR UPDATE', [id])).rows[0];

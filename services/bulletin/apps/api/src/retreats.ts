@@ -5,7 +5,7 @@ import { ZodError } from 'zod';
 import type { AppEnv } from './types.js';
 import { transaction } from './db.js';
 import { requireUser } from './event-users.js';
-import { assertCanRegister, ensureActiveMember, EventError, lockMembers, publicEvent, registrationView,
+import { announcementEvent, assertCanRegister, ensureActiveMember, EventError, lockMembers, registrationView,
   retreatAnswersView, type Actor, type EventRow, type MemberRow, type RegistrationRow } from './event-domain.js';
 import { DEMO_EVENT_ID, nehemiahWinterAnnouncement, nehemiahWinterRetreat, RETREAT_SLUG } from './retreat-content.js';
 import { phoneNumberInput, retreatRegistrationInput } from './retreat-validation.js';
@@ -33,9 +33,10 @@ export function assertRetreatProfileMatches(member: MemberRow, input: RetreatReg
     if (!storedPhone.success || storedPhone.data !== input.phoneNumber) locked('연락처');
   }
 }
-function answerFields(input: RetreatRegistrationInput): RetreatAnswers {
+function answerFields(input: Omit<RetreatAnswers, 'prayerRequest'>): RetreatAnswers {
+  // Older builds may still send a prayer request. Only retain the current form fields.
   return { peerGroup: input.peerGroup, gender: input.gender, phoneNumber: input.phoneNumber,
-    departureOption: input.departureOption, departureNote: input.departureNote, prayerRequest: input.prayerRequest };
+    departureOption: input.departureOption, departureNote: input.departureNote, prayerRequest: null };
 }
 
 export async function registerForRetreat(pool: Pool, actor: Actor, body: unknown) {
@@ -49,13 +50,15 @@ export async function registerForRetreat(pool: Pool, actor: Actor, body: unknown
     const current = (await client.query<RegistrationRow>('SELECT * FROM registrations WHERE event_id=$1 AND user_id=$2 FOR UPDATE', [DEMO_EVENT_ID, actor.userId])).rows[0];
     const answers = answerFields(input);
     if (current?.status === 'confirmed') {
-      if (normalized(current.participant_name) !== input.participantName || JSON.stringify(retreatAnswersView(current.retreat_answers)) !== JSON.stringify(answers)) {
+      const savedAnswers = retreatAnswersView(current.retreat_answers);
+      if (!savedAnswers || normalized(current.participant_name) !== input.participantName ||
+        JSON.stringify(answerFields(savedAnswers)) !== JSON.stringify(answers)) {
         throw new EventError(409, 'RETREAT_ALREADY_REGISTERED', '이미 신청했습니다. 내 신청에서 내용을 확인해 주세요.');
       }
       return { registration: current, event };
     }
     if ((current?.version || 0) !== input.expectedRegistrationVersion) throw new EventError(409, 'REGISTRATION_CHANGED', '현재 신청 상태를 확인한 뒤 다시 신청해 주세요.');
-    // Only absent profile values are filled. Prayer and transport answers never enter USER.
+    // Only absent profile values are filled. Transport answers stay with the registration.
     await client.query(`UPDATE app_users SET name=CASE WHEN btrim(name)='' THEN $2 ELSE name END,
       peer_group=COALESCE(NULLIF(btrim(peer_group),''),$3),gender=COALESCE(gender,$4),
       phone_number=COALESCE(NULLIF(btrim(phone_number),''),$5),version=version+1,updated_at=now() WHERE user_id=$1`,
@@ -75,7 +78,7 @@ retreatRoutes.get('/retreats/nehemiah-winter', async (c) => {
   const row = (await c.get('pool').query<EventRow>(`SELECT * FROM events WHERE id=$1 AND publication_status='published' AND visibility='public'`, [DEMO_EVENT_ID])).rows[0];
   if (!row && c.req.query('view') === 'home') return c.json({ announcement: nehemiahWinterAnnouncement }, 200, noStore);
   if (!row) throw new EventError(404, 'RETREAT_UNAVAILABLE', '수련회 안내를 준비하고 있습니다.');
-  return c.json({ retreat: { ...nehemiahWinterRetreat, event: publicEvent(row) } }, 200, noStore);
+  return c.json({ retreat: { ...nehemiahWinterRetreat, event: announcementEvent(row) } }, 200, noStore);
 });
 retreatRoutes.get('/me/retreats/nehemiah-winter/registration', async (c) => {
   const member = await requireUser(c);
@@ -83,8 +86,5 @@ retreatRoutes.get('/me/retreats/nehemiah-winter/registration', async (c) => {
     FROM registrations r JOIN events e ON e.id=r.event_id WHERE r.event_id=$1 AND r.user_id=$2`, [DEMO_EVENT_ID, member.userId])).rows[0];
   return c.json({ registration: row ? { ...registrationView(row, row.event), retreatSlug: RETREAT_SLUG } : null }, 200, noStore);
 });
-retreatRoutes.post('/retreats/nehemiah-winter/registrations', async (c) => {
-  const member = await requireUser(c);
-  const result = await registerForRetreat(c.get('pool'), member, await c.req.json());
-  return c.json({ registration: { ...registrationView(result.registration, result.event), retreatSlug: RETREAT_SLUG } }, 200, noStore);
-});
+retreatRoutes.post('/retreats/nehemiah-winter/registrations', (c) =>
+  c.json({ code: 'IN_APP_REGISTRATION_DISABLED', message: '수련회 안내에 연결된 외부 신청 링크를 확인해 주세요.' }, 410, noStore));

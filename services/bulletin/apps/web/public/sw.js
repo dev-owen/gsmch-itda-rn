@@ -10,7 +10,7 @@ self.addEventListener('activate', (event) => {
 });
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.pathname.startsWith('/admin') || url.pathname.startsWith('/api/auth') || url.pathname.startsWith('/v1/admin')) return;
+  if (event.request.method !== 'GET' || url.pathname.startsWith('/auth/') || url.pathname.startsWith('/admin') || url.pathname.startsWith('/api/auth') || url.pathname.startsWith('/v1/admin')) return;
   if (event.request.destination === 'image') {
     event.respondWith(fetch(event.request).catch(async () => (await caches.match(event.request)) || Response.error()));
     return;

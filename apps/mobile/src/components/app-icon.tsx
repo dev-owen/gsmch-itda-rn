@@ -3,7 +3,7 @@ import { View, type ColorValue } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { palette } from '@/theme/tokens';
 
-export type IconName = 'calendar' | 'home' | 'arrow-right' | 'arrow-up-right' | 'search' | 'map-pin' | 'users' | 'check' | 'chevron-left' | 'chevron-right' | 'tent' | 'user' | 'bookmark' | 'clock' | 'mail' | 'lock' | 'heart' | 'book' | 'cross' | 'log-out';
+export type IconName = 'calendar' | 'home' | 'arrow-right' | 'arrow-up-right' | 'search' | 'map-pin' | 'users' | 'group' | 'check' | 'chevron-left' | 'chevron-right' | 'tent' | 'user' | 'bookmark' | 'clock' | 'mail' | 'lock' | 'heart' | 'book' | 'cross' | 'log-out';
 
 const drawings: Record<IconName, ReactNode> = {
   calendar: <><Rect x="3.5" y="5" width="17" height="15.5" rx="3" /><Path d="M7.5 3v4m9-4v4M4 10h16m-12 4h2m4 0h2m-8 3.5h2" /></>,
@@ -12,6 +12,7 @@ const drawings: Record<IconName, ReactNode> = {
   'arrow-up-right': <Path d="M6 18 18 6M6 6h12v12" />,
   search: <><Circle cx="10.5" cy="10.5" r="6.5" /><Path d="m15.5 15.5 5 5" /></>,
   'map-pin': <><Path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0Z" /><Circle cx="12" cy="10" r="2.5" /></>,
+  group: <><Circle cx="12" cy="7" r="2.75" /><Circle cx="4.75" cy="10" r="2" /><Circle cx="19.25" cy="10" r="2" /><Path d="M7.25 20v-2a4.75 4.75 0 0 1 9.5 0v2M2 19v-1.25a3.75 3.75 0 0 1 3.75-3.75M22 19v-1.25a3.75 3.75 0 0 0-3.75-3.75" /></>,
   users: <><Circle cx="9" cy="8" r="3" /><Path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2" /></>,
   check: <Path d="m5 12 4.5 4.5L19 7" />,
   'chevron-left': <Path d="m15 5-7 7 7 7" />,

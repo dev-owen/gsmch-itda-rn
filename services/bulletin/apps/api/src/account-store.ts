@@ -198,7 +198,8 @@ export async function approveMerge(pool: Pool, id: string, expectedHash: string,
     const operation = await readOperation(client, id, true); ensurePending(operation);
     if (operation.kind !== 'merge' || !operation.source_user_id || !operation.data.snapshotHash) throw new AccountError(409, 'PREVIEW_REQUIRED', '두 계정의 통합 미리보기를 먼저 확인해 주세요.');
     const snapshot = await lockAccountSnapshot(client, [operation.owner_user_id, operation.source_user_id], [actor.userId]);
-    const admin = (await client.query<MergeUser>('SELECT * FROM app_users WHERE user_id=$1', [actor.userId])).rows[0];
+    const admin = (await client.query<MergeUser>(`SELECT m.* FROM app_users m JOIN admin_users a USING(user_id)
+      WHERE m.user_id=$1 AND a.access_scope='members' FOR SHARE OF a`, [actor.userId])).rows[0];
     if (!admin || admin.role !== 'admin' || admin.status !== 'active' || admin.auth_version !== actor.authVersion) throw new AccountError(403, 'FORBIDDEN', '관리자 권한이 변경되었습니다.');
     const snapshotHash = await hashMergeSnapshot(snapshot);
     if (snapshotHash !== expectedHash || snapshotHash !== operation.data.snapshotHash) throw new AccountError(409, 'PREVIEW_STALE', '정보가 변경되었습니다. 미리보기를 다시 확인해 주세요.');
@@ -232,7 +233,8 @@ export async function confirmMerge(pool: Pool, id: string, token: string, actor:
     if (plan.conflicts.length) throw new AccountError(409, plan.conflicts[0].code, '같은 행사의 신청 정보가 다릅니다. 담당자 확인 후 다시 시도해 주세요.');
     if (plan.requiresAdminApproval) {
       if (!approval || approval.snapshotHash !== snapshotHash) throw new AccountError(403, 'ADMIN_APPROVAL_REQUIRED', '관리자 계정이 포함된 통합은 관리자 승인이 필요합니다.');
-      const reviewer = (await client.query<MergeUser>('SELECT * FROM app_users WHERE user_id=$1', [approval.proof.userId])).rows[0];
+      const reviewer = (await client.query<MergeUser>(`SELECT m.* FROM app_users m JOIN admin_users a USING(user_id)
+        WHERE m.user_id=$1 AND a.access_scope='members' FOR SHARE OF a`, [approval.proof.userId])).rows[0];
       if (!reviewer || reviewer.role !== 'admin' || reviewer.status !== 'active' || reviewer.auth_version !== approval.proof.authVersion) throw new AccountError(403, 'ADMIN_APPROVAL_REQUIRED', '관리자 승인을 다시 받아 주세요.');
       await readRecentProof(client, approval.proof);
     }
@@ -246,13 +248,18 @@ export async function confirmMerge(pool: Pool, id: string, token: string, actor:
     // The account trigger takes the already-held USER locks and updates versions.
     await client.query('UPDATE "account" SET "userId"=$2,"updatedAt"=now() WHERE "userId"=$1', [plan.sourceUserId, plan.targetUserId]);
     await client.query(`UPDATE app_users SET is_member_verified=$2,member_verification_revoked_at=$3,
-      peer_group=$4,gender=$5,phone_number=$6,signup_completed_at=COALESCE(signup_completed_at,
+      peer_group=$4,gender=$5,phone_number=$6,
+      cell_name=COALESCE(cell_name,(SELECT cell_name FROM app_users WHERE user_id=$7)),
+      team_name=COALESCE(team_name,(SELECT team_name FROM app_users WHERE user_id=$7)),
+      signup_completed_at=COALESCE(signup_completed_at,
         (SELECT signup_completed_at FROM app_users WHERE user_id=$7)),
+      member_information_consented_at=COALESCE(member_information_consented_at,
+        (SELECT member_information_consented_at FROM app_users WHERE user_id=$7)),
       version=version+1,auth_version=auth_version+1,updated_at=now() WHERE user_id=$1`,
     [plan.targetUserId, plan.memberVerified, plan.memberVerificationRevokedAt,
       plan.profile.peerGroup, plan.profile.gender, plan.profile.phoneNumber, plan.sourceUserId]);
     await client.query(`UPDATE app_users SET status='merged',merged_into_user_id=$2,name='',is_member_verified=false,
-      peer_group=NULL,gender=NULL,phone_number=NULL,signup_completed_at=NULL,
+      peer_group=NULL,gender=NULL,phone_number=NULL,cell_name=NULL,team_name=NULL,signup_completed_at=NULL,member_information_consented_at=NULL,
       verification_requested_at=NULL,version=version+1,auth_version=auth_version+1,updated_at=now() WHERE user_id=$1`, [plan.sourceUserId, plan.targetUserId]);
     await client.query('DELETE FROM "session" WHERE "userId"=ANY($1::text[])', [[plan.targetUserId, plan.sourceUserId]]);
     // The source identity remains a tombstone, but must not retain profile data or
@@ -339,8 +346,10 @@ export async function confirmDeletion(pool: Pool, id: string, token: string, act
     await verifyStoredProof(client, operation.data.ownerProof, snapshot.users);
     if (await hashMergeSnapshot(snapshot) !== expectedHash || operation.data.snapshotHash !== expectedHash) throw new AccountError(409, 'PREVIEW_STALE', '정보가 변경되었습니다. 삭제 내용을 다시 확인해 주세요.');
     if (snapshot.users[0].role === 'admin') {
-      const admins = await client.query("SELECT count(*)::integer AS count FROM app_users WHERE role='admin' AND status='active'");
-      if (admins.rows[0].count <= 1) throw new AccountError(409, 'LAST_ADMIN', '다른 관리자에게 운영을 넘긴 후 계정을 삭제해 주세요.');
+      const admins = await client.query(`SELECT count(*)::integer AS count, bool_or(m.user_id=$1) AS includes_actor
+        FROM app_users m JOIN admin_users a USING(user_id)
+        WHERE m.role='admin' AND m.status='active' AND a.access_scope IN ('content','members')`, [actor.userId]);
+      if (admins.rows[0].includes_actor && admins.rows[0].count <= 1) throw new AccountError(409, 'LAST_ADMIN', '다른 관리자에게 운영을 넘긴 후 계정을 삭제해 주세요.');
     }
     const { rows } = await client.query<RevocableAccount>(`SELECT "providerId","accountId","appleRevocationToken"
       FROM "account" WHERE "userId"=$1 AND "providerId" IN ('kakao','apple') ORDER BY "providerId",id`, [actor.userId]);
@@ -359,7 +368,8 @@ export async function confirmDeletion(pool: Pool, id: string, token: string, act
     await client.query(`UPDATE "user" SET name='탈퇴한 사용자',email=$2,"emailVerified"=false,image=NULL,"updatedAt"=now() WHERE id=$1`,
       [actor.userId, `${crypto.randomUUID()}@deleted.invalid`]);
     await client.query(`UPDATE app_users SET status='deleting',name='',is_member_verified=false,verification_requested_at=NULL,
-      member_verification_revoked_at=NULL,peer_group=NULL,gender=NULL,phone_number=NULL,signup_completed_at=NULL,privacy_policy_version=NULL,privacy_consented_at=NULL,
+      member_verification_revoked_at=NULL,peer_group=NULL,gender=NULL,phone_number=NULL,cell_name=NULL,team_name=NULL,signup_completed_at=NULL,
+      member_information_consented_at=NULL,privacy_policy_version=NULL,privacy_consented_at=NULL,
       auth_version=auth_version+1,version=version+1,updated_at=now() WHERE user_id=$1`, [actor.userId]);
     const result = { id, status: 'completed', reauthenticationRequired: true, appleManualRevocation };
     // Deletion audit deliberately records counts/IDs, not the deleted profile or names.

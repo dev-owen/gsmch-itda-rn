@@ -51,6 +51,7 @@ async function fixture(run) {
       await pool.query(`INSERT INTO session(id,"userId",token,"expiresAt","authVersion","authProviderId")
         VALUES ($1,$2,$1,now()+interval '1 hour',1,'google')`, [`session-${id}`, id]);
     }
+    await pool.query("INSERT INTO admin_users(user_id,access_scope) VALUES('admin','members')");
     await pool.query(`INSERT INTO account(id,"userId","providerId","accountId") VALUES ('second-method','member-a','kakao','PRIVATE_PROVIDER_SUBJECT')`);
     const event = (await pool.query(`INSERT INTO events(title,starts_at,publication_status) VALUES ('테스트 수련회',now()+interval '1 day','published') RETURNING id`)).rows[0].id;
     const registration = (await pool.query(`INSERT INTO registrations(user_id,event_id,participant_name,retreat_answers)

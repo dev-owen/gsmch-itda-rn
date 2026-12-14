@@ -10,5 +10,6 @@ export function writableEvent(input: EventInput): EventInput {
     registrationEnabled: input.registrationEnabled, registrationOpensAt: input.registrationOpensAt,
     registrationClosesAt: input.registrationClosesAt, cancellationClosesAt: input.cancellationClosesAt,
     sourcePromotionId: input.sourcePromotionId || null,
+    ...(input.externalLinks === undefined ? {} : { externalLinks: input.externalLinks }),
     ...(input.expectedVersion === undefined ? {} : { expectedVersion: input.expectedVersion }) };
 }

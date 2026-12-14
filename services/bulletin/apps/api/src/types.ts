@@ -11,8 +11,11 @@ export type Bindings = {
   BETTER_AUTH_SECRET: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
-  ADMIN_REGISTRATION_MODE?: 'automatic' | 'approval';
+  APPLE_REVOCATION_SECRET?: string;
+  ANDROID_APP_CERT_SHA256?: string;
   ITDA_REQUEST_LOGS?: string;
+  SENTRY_DSN?: string;
+  SENTRY_ENVIRONMENT?: string;
   KAKAO_CLIENT_ID?: string;
   KAKAO_CLIENT_SECRET?: string;
   KAKAO_ADMIN_KEY?: string;
@@ -27,7 +30,7 @@ export type Bindings = {
   BULLETIN_SOURCE_ORIGIN?: string;
 };
 
-export type AppEnv = { Bindings: Bindings; Variables: { pool: Pool; adminUserId: string; requestId?: string } };
+export type AppEnv = { Bindings: Bindings; Variables: { pool: Pool; adminUserId: string; canManageMembers: boolean; requestId?: string } };
 
 export type BulletinRow = {
   id: string;

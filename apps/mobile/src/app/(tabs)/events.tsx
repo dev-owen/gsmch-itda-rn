@@ -1,18 +1,17 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { AppText as Text, AppTextInput as TextInput } from '@/components/app-text';
 import { AppIcon } from '@/components/app-icon';
 import { useLaunchContentReady } from '@/components/app-launch';
 import { CompactEventCard } from '@/components/compact-event-card';
-import { CompactNewsCard } from '@/components/team-news-card';
+import { EventCalendar, type CalendarSelection } from '@/components/event-calendar';
 import { EventDeck } from '@/components/event-deck';
 import { GreenGradient } from '@/components/green-gradient';
 import { WelcomeArtwork } from '@/components/welcome-artwork';
 import { Button, Chip, EmptyState, ErrorState, LoadingState, Screen } from '@/components/ui';
-import { categoryLabel } from '@/components/event-card';
-import { filterEvents, upcomingEvents, weekRangeLabel, type EventPeriod } from '@/domain/event-discovery';
+import { filterEvents, listEventHashtags, upcomingEvents, weekRangeLabel, type EventPeriod } from '@/domain/event-discovery';
 import { useNow } from '@/hooks/use-now';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useResource } from '@/hooks/use-resource';
@@ -26,13 +25,16 @@ const periods = [
   { value: 'all', label: '전체 소식' },
   { value: 'past', label: '지난 소식' },
 ] as const;
+const views = [
+  { value: 'calendar', label: '달력' },
+  { value: 'list', label: '목록' },
+] as const;
 
 export default function EventsScreen() {
   const { user } = useSession();
   const scope = `${user?.id || 'public'}:${user?.isMemberVerified}:${user?.role}:${user?.status}`;
   const resource = useResource(useCallback(() => api.listEvents({ period: 'all' }), []), scope);
-  const news = useResource(api.listNews);
-  useLaunchContentReady(scope, !resource.loading && !news.loading);
+  useLaunchContentReady(scope, !resource.loading);
   const now = useNow();
   const reducedMotion = useReducedMotion();
   const { width, fontScale } = useWindowDimensions();
@@ -40,32 +42,25 @@ export default function EventsScreen() {
   const stackHero = fontScale > 1.3;
   const scrollRef = useRef<ScrollViewInstance>(null);
   const discoveryY = useRef(0);
+  const [view, setView] = useState<'calendar' | 'list'>('calendar');
+  const [calendarSelection, setCalendarSelection] = useState<CalendarSelection | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('전체');
+  const [selectedHashtag, setHashtag] = useState<string | null>(null);
   const [period, setPeriod] = useState<EventPeriod>('week');
-  const items = useMemo(() => [...(resource.data || []), ...(news.data || [])], [resource.data, news.data]);
-  const categories = useMemo(() => ['전체', ...new Set(items.map(item => item.category).filter(Boolean))], [items]);
-  const deckEvents = useMemo(() => upcomingEvents(items, now), [items, now]);
-  const filtered = useMemo(() => filterEvents(items, { period, category, query }, now), [items, category, period, query, now]);
-  const filtering = !!query.trim() || category !== '전체';
+  const hashtags = useMemo(() => listEventHashtags(resource.data ?? []), [resource.data]);
+  const hashtag = selectedHashtag && hashtags.includes(selectedHashtag) ? selectedHashtag : null;
+  const deckEvents = useMemo(() => upcomingEvents(resource.data || [], now), [resource.data, now]);
+  const filtered = useMemo(() => filterEvents(resource.data || [], { period, hashtag, query }, now), [resource.data, hashtag, period, query, now]);
+  const filtering = !!query.trim() || !!hashtag;
 
   function resetFilters() {
     setQuery('');
-    setCategory('전체');
+    setHashtag(null);
     setPeriod('week');
   }
 
-  function search(value: string) {
-    setQuery(value);
-    if (value.trim() && period === 'week') setPeriod('all');
-  }
-  const refresh = () => { void resource.reload(); void news.reload(); };
-  const loading = resource.loading || news.loading;
-  const hasData = !!(resource.data || news.data);
-  const waitingForResults = loading && !items.length;
-
-  return <Screen scrollRef={scrollRef} refreshing={loading && hasData} onRefresh={refresh}>
+  return <Screen scrollRef={scrollRef} refreshing={resource.loading && !!resource.data} onRefresh={() => void resource.reload()}>
     <View style={styles.brandRow}>
       <View style={styles.brand}>
         <View style={styles.brandMark}><Image source={logo} style={styles.logo} contentFit="contain" aria-hidden /></View>
@@ -89,57 +84,63 @@ export default function EventsScreen() {
       <WelcomeArtwork style={[styles.heroArt, narrow && styles.narrowArt]} />
     </View>
 
-    {deckEvents.length > 0 && <EventDeck key={`${scope}:${deckEvents.map(event => event.id).join(',')}`} events={deckEvents} now={now} />}
+    {!resource.error && deckEvents.length > 0 && <EventDeck key={`${scope}:${deckEvents.map(event => event.id).join(',')}`} events={deckEvents} now={now} />}
 
     <View style={styles.discovery} onLayout={event => { discoveryY.current = event.nativeEvent.layout.y; }}>
       <View style={styles.discoveryHeading}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>소식 모아보기</Text>
-        <View style={styles.discoveryMeta}>
-          {hasData && !waitingForResults && <Text accessibilityLiveRegion="polite" style={styles.dateRange}>{filtered.length}개의 소식</Text>}
-          {period === 'week' && <Text style={styles.dateRange}>{weekRangeLabel(now)}</Text>}
-          {period === 'all' && !!query.trim() && <Text style={styles.dateRange}>지난 소식 포함</Text>}
+        <View style={styles.segment}>
+          {views.map(item => {
+            const selected = view === item.value;
+            return <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected }} aria-pressed={Platform.OS === 'web' ? selected : undefined} onPress={() => setView(item.value)}
+              style={({ pressed }) => [styles.segmentButton, styles.viewButton, selected && styles.segmentSelected, pressed && styles.pressed]}>
+              <Text style={[styles.segmentText, selected && styles.segmentTextSelected]}>{item.label}</Text>
+            </Pressable>;
+          })}
         </View>
       </View>
-      <View style={[styles.searchBar, searchFocused && styles.searchFocused]}>
-        <AppIcon name="search" size={19} color={palette.muted} />
-        <TextInput
-          accessibilityLabel="소식 검색"
-          placeholder="제목, 팀, 장소, 내용으로 검색"
-          placeholderTextColor={palette.placeholder}
-          value={query}
-          onChangeText={search}
-          onFocus={() => setSearchFocused(true)}
-          onBlur={() => setSearchFocused(false)}
-          returnKeyType="search"
-          style={styles.searchInput}
-        />
-        {!!query && <Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => setQuery('')} style={styles.clearSearch}>
-          <Text style={styles.clearSearchText}>지우기</Text>
-        </Pressable>}
-      </View>
-      <View style={styles.segment}>
-        {periods.map(item => <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected: period === item.value }} onPress={() => setPeriod(item.value)}
-          style={({ pressed }) => [styles.segmentButton, period === item.value && styles.segmentSelected, pressed && styles.pressed]}>
-          <Text style={[styles.segmentText, period === item.value && styles.segmentTextSelected]}>{item.label}</Text>
-        </Pressable>)}
-      </View>
-      {(categories.length > 1 || category !== '전체') && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categories}>
-        {categories.map(item => <Chip key={item} label={item === '전체' ? item : categoryLabel(item)} selected={category === item} onPress={() => setCategory(item)} />)}
-      </ScrollView>}
+      {view === 'list' && <>
+        <View style={styles.discoveryMeta}>
+          {!resource.error && resource.data && <Text accessibilityLiveRegion="polite" style={styles.dateRange}>{filtered.length}개의 소식</Text>}
+          {period === 'week' && <Text style={styles.dateRange}>{weekRangeLabel(now)}</Text>}
+        </View>
+        <View style={[styles.searchBar, searchFocused && styles.searchFocused]}>
+          <AppIcon name="search" size={19} color={palette.muted} />
+          <TextInput
+            accessibilityLabel="소식 검색"
+            placeholder="제목, 장소, 내용으로 검색"
+            placeholderTextColor={palette.placeholder}
+            value={query}
+            onChangeText={setQuery}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            returnKeyType="search"
+            style={styles.searchInput}
+          />
+          {!!query && <Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => setQuery('')} style={styles.clearSearch}>
+            <Text style={styles.clearSearchText}>지우기</Text>
+          </Pressable>}
+        </View>
+        <View style={styles.segment}>
+          {periods.map(item => <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected: period === item.value }} onPress={() => setPeriod(item.value)}
+            style={({ pressed }) => [styles.segmentButton, period === item.value && styles.segmentSelected, pressed && styles.pressed]}>
+            <Text style={[styles.segmentText, period === item.value && styles.segmentTextSelected]}>{item.label}</Text>
+          </Pressable>)}
+        </View>
+        {hashtags.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hashtags}>
+          {hashtags.map(tag => <Chip key={tag} label={`#${tag}`} selected={hashtag === tag} onPress={() => setHashtag(hashtag === tag ? null : tag)} />)}
+        </ScrollView>}
+      </>}
 
-      {resource.error && <ErrorState message={resource.error} onRetry={() => void resource.reload()} />}
-      {news.error && <ErrorState message="팀 소식을 불러오지 못했어요." onRetry={() => void news.reload()} />}
-      {waitingForResults ? <LoadingState label="소식을 불러오고 있어요" /> : hasData && (
-        filtered.length > 0 ? <View style={styles.feed}>
-          {filtered.map(item => 'contact' in item
-            ? <CompactNewsCard key={`news:${item.id}`} news={item} />
-            : <CompactEventCard key={`event:${item.id}`} event={item} now={now} />)}
+      {resource.loading && !resource.data ? <LoadingState label="교회 일정을 불러오고 있어요" /> : resource.error ? <ErrorState message={resource.error} onRetry={() => void resource.reload()} />
+        : view === 'calendar' ? <EventCalendar events={resource.data ?? []} now={now} selection={calendarSelection} onSelect={setCalendarSelection} />
+        : filtered.length > 0 ? <View style={styles.feed}>
+          {filtered.map(event => <CompactEventCard key={event.id} event={event} now={now} />)}
         </View> : <EmptyState
           title={filtering ? '조건에 맞는 소식이 없어요' : period === 'week' ? '이번 7일은 등록된 일정이 없어요' : period === 'past' ? '아직 지난 소식이 없어요' : '다음 만남을 준비하고 있어요'}
-          description={filtering ? '검색어나 분류를 바꿔 다시 찾아보세요.' : period === 'week' ? '전체 소식에서 앞으로의 만남을 확인할 수 있어요.' : '새로운 소식이 등록되면 이곳에서 확인할 수 있어요.'}
+          description={filtering ? '검색어, 기간 또는 해시태그를 바꿔 다시 찾아보세요.' : period === 'week' ? '전체 소식에서 앞으로의 만남을 확인할 수 있어요.' : '새로운 소식이 등록되면 이곳에서 확인할 수 있어요.'}
           action={filtering ? <Button label="필터 초기화" variant="secondary" onPress={resetFilters} /> : period === 'week' ? <Button label="전체 소식 보기" variant="secondary" onPress={() => setPeriod('all')} /> : undefined}
-        />
-      )}
+        />}
     </View>
   </Screen>;
 }
@@ -175,9 +176,10 @@ const styles = StyleSheet.create({
   clearSearchText: { fontSize: 12, color: palette.forest, fontWeight: '600' },
   segment: { flexDirection: 'row', gap: 3, padding: 3, backgroundColor: palette.stone, borderRadius: 25 },
   segmentButton: { flex: 1, minHeight: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 8, borderWidth: 1, borderColor: 'transparent' },
+  viewButton: { flex: 0, minWidth: 50, paddingHorizontal: 10 },
   segmentSelected: { backgroundColor: palette.sage, borderColor: palette.limeBorder },
   segmentText: { color: palette.muted, fontSize: 13, lineHeight: 21, fontWeight: '600', textAlign: 'center' },
   segmentTextSelected: { color: palette.forestDark, fontWeight: '800' },
-  categories: { gap: 8, paddingVertical: 1 },
+  hashtags: { gap: 8, paddingVertical: 1 },
   feed: { gap: 9 },
 });

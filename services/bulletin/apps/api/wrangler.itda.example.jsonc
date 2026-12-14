@@ -10,9 +10,10 @@
     "BETTER_AUTH_URL": "https://api.itda.example.org",
     "PUBLIC_MEDIA_BASE_URL": "https://api.itda.example.org/v1/media",
     "MOBILE_APP_ORIGIN": "itda://",
-    "BULLETIN_SOURCE_ORIGIN": "https://gsmch-youth-bulletin.gsmch-youth-dev.workers.dev"
+    "BULLETIN_SOURCE_ORIGIN": "https://gsmch-youth-bulletin.gsmch-youth-dev.workers.dev",
+    "ITDA_REQUEST_LOGS": "1"
   },
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "REPLACE_WITH_ITDA_HYPERDRIVE_ID" }],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "itda-media" }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
 }

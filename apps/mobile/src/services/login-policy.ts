@@ -12,3 +12,20 @@ export class MobileLoginProviderError extends Error {
 export function assertMobileLoginProvider(provider: unknown): asserts provider is 'kakao' {
   if (provider !== 'kakao') throw new MobileLoginProviderError();
 }
+
+export function kakaoCallbackStatus(url: string, callbackURL: string) {
+  try {
+    const target = new URL(url);
+    if (target.hash) return;
+    const error = target.searchParams.get('error');
+    target.search = '';
+    if (target.href !== new URL(callbackURL).href) return;
+    if (!error) return 'returned';
+    if (error === 'access_denied') return 'denied';
+    if (error === 'email_not_found' || error === 'email_not_verified') return 'email_required';
+    if (error === 'PRIVACY_CONSENT_REQUIRED') return 'consent_required';
+    return 'failed';
+  } catch {
+    return;
+  }
+}

@@ -1,175 +1,345 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Newspaper, Plus, Save, Trash2 } from 'lucide-react';
-import { API_BASE, api, json, showToast } from './lib';
+import { ChevronLeft, ChevronRight, Newspaper, Pencil, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
+import { API_BASE, ApiError, api, json, showToast } from './lib';
+import { AdminBadge, AdminDialog, AdminNotice, formatAdminDate } from './itda-admin-shared';
+import { EventLinksEditor, type EventLink } from './event-links-editor';
 import { optimizeImage } from './media';
-import { AdminNotice } from './itda-admin-shared';
+import { scheduleFields, schedulePatch } from './news-schedule';
 import './news-admin.css';
 
-type NewsItem = {
-  id: string; title: string; category: string; description: string; contact: string;
-  applicationUrl: string | null; startsOn: string | null; endsOn: string | null; imagePath: string | null; version: number;
+const HASHTAGS = ['예배', '제자', '국내선교', '해외선교', '새가족', '중보기도', '재정', '셀', '믿음의 모험', '봉사', '미디어'];
+const PUBLICATION = { published: '공개', hidden: '숨김', draft: '초안' } as const;
+type Publication = keyof typeof PUBLICATION;
+type News = {
+  id: string; version: number; title: string; description: string; location: string;
+  startsAt: string | null; endsAt: string | null; allDay: boolean;
+  hashtags?: string[]; externalLinks?: EventLink[]; photoPath?: string; publicationStatus: Publication; visibility: 'public' | 'members';
+  isDemo: boolean;
 };
-type NewsPage = { items: NewsItem[]; teams: string[]; nextCursor: string | null };
-type NewsFields = Pick<NewsItem, 'title' | 'category' | 'description' | 'contact'> & {
-  applicationUrl: string; startsOn: string; endsOn: string;
-};
+type NewsPage = { items: News[]; nextCursor: string | null };
+const NEWS_PATH = '/v1/admin/events';
+const EMPTY_LINKS: EventLink[] = [];
+const newsPath = (id: string) => `${NEWS_PATH}/${encodeURIComponent(id)}`;
+const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
-function message(error: unknown) {
-  return error instanceof Error ? error.message : '소식을 처리하지 못했습니다. 다시 시도해 주세요.';
-}
-
-export function NewsAdminPage({ isLeader }: { isLeader: boolean }) {
-  const [page, setPage] = useState<NewsPage | null>(null);
-  const [editing, setEditing] = useState<NewsItem | 'new' | null>(null);
-  const [error, setError] = useState('');
+export function NewsAdminPage() {
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState<Publication | ''>('');
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const cursor = cursors.at(-1);
+  const [data, setData] = useState<NewsPage>({ items: [], nextCursor: null });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [editing, setEditing] = useState<News | null>(null);
+  const [deleting, setDeleting] = useState<News | null>(null);
+
   useEffect(() => {
     const controller = new AbortController();
-    api<NewsPage>('/v1/admin/news', { signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) setPage(result); })
-      .catch(reason => { if (!controller.signal.aborted) setError(message(reason)); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    const { signal } = controller;
+    const params = new URLSearchParams({ limit: '25' });
+    if (search) params.set('search', search);
+    if (status) params.set('publicationStatus', status);
+    if (cursor) params.set('cursor', cursor);
+    setLoading(true);
+    setError('');
+    api<NewsPage>(`${NEWS_PATH}?${params}`, { signal }).then(result => {
+      if (!signal.aborted) setData(result);
+    }).catch(reason => {
+      if (!signal.aborted) setError(errorMessage(reason, '소식을 불러오지 못했습니다.'));
+    }).finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [revision]);
+  }, [search, status, cursor, revision]);
 
-  function reload() {
-    setPage(null);
-    setError('');
-    setLoading(true);
-    setRevision(value => value + 1);
+  function refresh() { setRevision(value => value + 1); }
+  function submitSearch(event: FormEvent) {
+    event.preventDefault();
+    setCursors([null]);
+    setSearch(query.trim());
+    refresh();
   }
 
-  async function loadMore() {
-    if (!page?.nextCursor || loading) return;
-    setLoading(true);
-    setError('');
-    try {
-      const result = await api<NewsPage>(`/v1/admin/news?cursor=${encodeURIComponent(page.nextCursor)}`);
-      setPage({ ...result, items: [...page.items, ...result.items] });
-    } catch (reason) { setError(message(reason)); }
-    finally { setLoading(false); }
-  }
-
-  function closeEditor(changed: boolean) {
-    setEditing(null);
-    if (changed) reload();
-  }
-
-  return <div className="admin-page">
+  return <div className="admin-page itda-page news-admin-page">
     <div className="admin-page-heading">
-      <div><h1>앱 소식 관리</h1><p>{isLeader ? '내가 작성한 팀 소식을 관리합니다.' : '앱 홈에 공개되는 팀 소식을 관리합니다.'}</p></div>
-      {!editing && <button className="primary-button" disabled={!page || loading} onClick={() => setEditing('new')}><Plus size={18} /> 새 소식 작성</button>}
+      <div><h1>소식 관리</h1><p>잇다 앱에 등록된 소식을 수정하고 공개 상태를 관리하세요.</p></div>
+      <button className="secondary-button" type="button" disabled={loading} onClick={refresh}>
+        <RefreshCw size={16} /> 새로고침
+      </button>
     </div>
-    {editing && page ? <NewsEditor item={editing === 'new' ? null : editing} teams={page.teams} onClose={closeEditor} /> : <>
-      <AdminNotice error={error} />
-      {!page && (loading ? <p role="status">소식을 불러오고 있습니다.</p> : <button className="secondary-button" onClick={reload}>다시 시도</button>)}
-      {page && <div className="admin-list">
-        {page.items.map(item => <div key={item.id} className="admin-list-row">
-          <span className="admin-date-icon"><Newspaper size={20} /></span>
-          <div className="admin-list-content"><small>{item.category}{item.startsOn ? ` · ${item.startsOn} ~ ${item.endsOn}` : ''}</small><strong>{item.title}</strong></div>
-          <button className="secondary-button" disabled={loading} aria-label={`${item.title} 수정`} onClick={() => setEditing(item)}>수정</button>
-        </div>)}
-        {!page.items.length && <div className="admin-empty"><Newspaper size={28} /><h2>작성한 소식이 없습니다</h2></div>}
+    <section className="itda-card" aria-label="소식 목록" aria-busy={loading}>
+      <div className="itda-toolbar news-toolbar">
+        <form className="itda-search" onSubmit={submitSearch}>
+          <Search size={18} aria-hidden="true" />
+          <input type="search" aria-label="소식 검색" placeholder="제목, 본문, 장소 검색" maxLength={100}
+            value={query} onChange={event => setQuery(event.target.value)} />
+          <button className="secondary-button" type="submit">검색</button>
+        </form>
+        <label className="news-filter">공개 상태
+          <select value={status} onChange={event => { setStatus(event.target.value as Publication | ''); setCursors([null]); }}>
+            <option value="">전체</option>
+            {Object.entries(PUBLICATION).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      {loading ? <div className="itda-empty" role="status">소식을 불러오고 있습니다.</div> : error ?
+        <div className="itda-empty"><AdminNotice error={error} /><button type="button" className="secondary-button" onClick={refresh}>다시 시도</button></div> :
+        data.items.length ? <ul className="news-list">{data.items.map(item => <li key={item.id}>
+          <div className="news-summary">
+            <strong>{item.title}</strong>
+            <span className="news-date">{newsDate(item)}{item.location && ` · ${item.location}`}</span>
+          </div>
+          <div className="news-badges">
+            <AdminBadge tone={item.publicationStatus === 'published' ? 'green' : 'neutral'}>{PUBLICATION[item.publicationStatus]}</AdminBadge>
+            {item.visibility === 'members' && <AdminBadge tone="blue">성도 전용</AdminBadge>}
+            {item.isDemo && <AdminBadge tone="amber">체험용</AdminBadge>}
+          </div>
+          <div className="news-row-actions">
+            <button type="button" className="itda-row-action" aria-label={`${item.title} 수정`} onClick={() => setEditing(item)}>
+              <Pencil size={15} /> 수정
+            </button>
+            <button type="button" className="itda-row-action news-delete" aria-label={`${item.title} 삭제`} onClick={() => setDeleting(item)}>
+              <Trash2 size={15} /> 삭제
+            </button>
+          </div>
+        </li>)}</ul> : <div className="itda-empty"><Newspaper size={24} /><strong>{search || status ? '조건에 맞는 소식이 없습니다.' : '등록된 소식이 없습니다.'}</strong></div>}
+      {!loading && !error && (cursors.length > 1 || data.nextCursor) && <div className="itda-pagination">
+        <span>{cursors.length}페이지</span>
+        <div>
+          <button className="secondary-button" type="button" disabled={cursors.length === 1}
+            onClick={() => setCursors(value => value.slice(0, -1))}><ChevronLeft size={16} /> 이전</button>
+          <button className="secondary-button" type="button" disabled={!data.nextCursor}
+            onClick={() => setCursors(value => [...value, data.nextCursor])}>다음 <ChevronRight size={16} /></button>
+        </div>
       </div>}
-      {page?.nextCursor && <div className="news-more"><button className="secondary-button" disabled={loading} onClick={() => void loadMore()}>{loading ? '불러오는 중…' : '더 보기'}</button></div>}
-    </>}
+    </section>
+    {editing && <NewsEditor key={editing.id} initialNews={editing} onClose={() => setEditing(null)}
+      onSaved={() => { setEditing(null); refresh(); }} onReloaded={refresh} />}
+    {deleting && <DeleteNewsDialog news={deleting} onClose={stale => {
+      setDeleting(null);
+      if (stale) refresh();
+    }} onDeleted={() => {
+      setDeleting(null);
+      if (data.items.length === 1 && cursors.length > 1) setCursors(value => value.slice(0, -1));
+      refresh();
+    }} />}
   </div>;
 }
 
-function NewsEditor({ item, teams, onClose }: { item: NewsItem | null; teams: string[]; onClose: (changed: boolean) => void }) {
-  const [fields, setFields] = useState<NewsFields>({
-    title: item?.title ?? '', category: item?.category ?? '', description: item?.description ?? '', contact: item?.contact ?? '',
-    applicationUrl: item?.applicationUrl ?? '', startsOn: item?.startsOn ?? '', endsOn: item?.endsOn ?? '',
-  });
-  const [image, setImage] = useState<File | null>(null);
-  const imageInput = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState('');
-  const [removeImage, setRemoveImage] = useState(false);
+function DeleteNewsDialog({ news, onClose, onDeleted }: {
+  news: News; onClose: (stale: boolean) => void; onDeleted: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [error, setError] = useState('');
+  function close() { if (!busy) onClose(stale); }
+
+  async function remove() {
+    if (busy || stale) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`${newsPath(news.id)}/archive`, json({ expectedVersion: news.version }, 'POST'));
+      showToast('소식을 삭제했습니다.');
+      onDeleted();
+    } catch (reason) {
+      const changed = reason instanceof ApiError && (reason.code === 'EVENT_CHANGED' || reason.status === 404);
+      setStale(changed);
+      setError(changed ? '소식이 변경되었습니다. 목록에서 최신 상태를 확인해 주세요.' : errorMessage(reason, '소식을 삭제하지 못했습니다.'));
+    } finally { setBusy(false); }
+  }
+
+  return <AdminDialog title="소식 삭제" onClose={close}>
+    <p className="news-delete-description"><strong>{news.title}</strong> 소식을 삭제할까요? 삭제하면 앱 소식 목록과 관리자 소식 목록에서 사라집니다.</p>
+    <AdminNotice error={error} />
+    <div className="news-form-actions">
+      <button type="button" className="secondary-button" disabled={busy} onClick={close}>취소</button>
+      <button type="button" className="primary-button news-delete-confirm" disabled={busy || stale} onClick={remove}>
+        <Trash2 size={16} /> {busy ? '삭제 중…' : '삭제'}
+      </button>
+    </div>
+  </AdminDialog>;
+}
+
+function newsDate(item: News) {
+  if (!item.startsAt) return '일정 미정';
+  const start = formatAdminDate(item.startsAt, !item.allDay);
+  const end = item.endsAt ? formatAdminDate(item.endsAt, !item.allDay) : '';
+  return end && end !== start ? `${start} – ${end}` : start;
+}
+
+function editorFields(news: News) {
+  return { title: news.title, description: news.description, hashtags: news.hashtags ?? [], links: news.externalLinks ?? EMPTY_LINKS,
+    publicationStatus: news.publicationStatus, schedule: scheduleFields(news) };
+}
+
+function NewsEditor({ initialNews, onClose, onSaved, onReloaded }: {
+  initialNews: News; onClose: () => void; onSaved: () => void; onReloaded: () => void;
+}) {
+  const [news, setNews] = useState(initialNews);
+  const [fields, setFields] = useState(() => editorFields(initialNews));
+  const [photo, setPhoto] = useState<File | null>();
+  const [photoPreview, setPhotoPreview] = useState<{ file: File; url: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const path = item ? `/v1/admin/news/${item.id}` : '/v1/admin/news';
+  const [conflict, setConflict] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const feedback = useRef<HTMLDivElement>(null);
+  const dirty = photo !== undefined || JSON.stringify(fields) !== JSON.stringify(editorFields(news));
+  const savedPhoto = news.photoPath && `${API_BASE}/v1/admin${news.photoPath.slice('/v1'.length)}`;
+  const preview = photo === undefined ? savedPhoto : photoPreview?.file === photo ? photoPreview?.url : undefined;
+
   useEffect(() => {
-    if (!image) return;
-    const url = URL.createObjectURL(image);
-    setPreview(url);
+    if (!photo) return;
+    const url = URL.createObjectURL(photo);
+    setPhotoPreview({ file: photo, url });
     return () => URL.revokeObjectURL(url);
-  }, [image]);
+  }, [photo]);
 
-  function change(field: keyof NewsFields, value: string) {
-    setFields(previous => ({ ...previous, [field]: value }));
-  }
+  useEffect(() => {
+    if (error || conflict || discard) {
+      feedback.current?.scrollIntoView({ block: 'nearest' });
+      feedback.current?.focus({ preventScroll: true });
+    }
+  }, [error, conflict, discard]);
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function update(patch: Partial<typeof fields>) { setFields(value => ({ ...value, ...patch })); }
+  function requestClose() {
     if (busy) return;
+    if (dirty) setDiscard(true);
+    else onClose();
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy || conflict || !dirty) return;
     setBusy(true);
     setError('');
     try {
-      const form = new FormData();
-      form.set('news', JSON.stringify({
-        ...fields, applicationUrl: fields.applicationUrl.trim() || null, startsOn: fields.startsOn || null,
-        endsOn: fields.endsOn || fields.startsOn || null, expectedVersion: item?.version, removeImage,
-      }));
-      if (image) form.set('image', await optimizeImage(image));
-      await api(path, { method: item ? 'PATCH' : 'POST', body: form });
-      showToast(item ? '소식을 수정했습니다.' : '소식을 공개했습니다.');
-      onClose(true);
-    } catch (reason) { setError(message(reason)); }
-    finally { setBusy(false); }
+      const title = fields.title.trim();
+      if (!title) throw new Error('제목을 입력해 주세요.');
+      const original = editorFields(news);
+      const links = fields.links !== original.links ? fields.links.map(({ label, url }) => ({ label: label.trim(), url: url.trim() })) : undefined;
+      if (links) {
+        if (links.some(({ label, url }) => !label || !/^https:\/\//i.test(url))) throw new Error('각 링크의 버튼 이름과 HTTPS 주소를 입력해 주세요.');
+        if (new Set(links.map(({ url }) => url)).size !== links.length) throw new Error('중복된 링크 주소가 있습니다.');
+      }
+      const patch = {
+        expectedVersion: news.version,
+        ...(fields.title !== original.title && { title }),
+        ...(fields.description !== original.description && { description: fields.description }),
+        ...(fields.publicationStatus !== original.publicationStatus && { publicationStatus: fields.publicationStatus }),
+        ...(links && { externalLinks: links }),
+        ...(JSON.stringify(fields.hashtags) !== JSON.stringify(original.hashtags) && { hashtags: fields.hashtags }),
+        ...schedulePatch(news, fields.schedule),
+      };
+      let options = json(patch, 'PATCH');
+      if (photo !== undefined) {
+        const body = new FormData();
+        body.append('event', JSON.stringify(patch));
+        body.append('photo', photo ? await optimizeImage(photo) : '');
+        options = { method: 'PATCH', body };
+      }
+      const result = await api<{ event: News }>(newsPath(news.id), options);
+      const saved = result?.event;
+      const uploaded = saved?.photoPath?.startsWith(`/v1/events/${news.id}/photo/`) && saved.photoPath !== news.photoPath;
+      if (!saved || saved.id !== news.id || !(saved.version > news.version) ||
+        (photo && !uploaded) || (photo === null && saved.photoPath)) {
+        setConflict(true);
+        throw new Error('저장된 변경을 확인하지 못했습니다. 최신 소식을 불러온 뒤 다시 확인해 주세요.');
+      }
+      showToast(photo ? '소식 사진을 저장했습니다.' : photo === null ? '소식 사진을 제거했습니다.' : '소식을 저장했습니다.');
+      onSaved();
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.code === 'EVENT_CHANGED') {
+        setConflict(true);
+        setError('다른 변경이 먼저 저장되었습니다. 최신 소식을 불러온 뒤 다시 수정해 주세요.');
+      } else setError(errorMessage(reason, '소식을 저장하지 못했습니다.'));
+    } finally { setBusy(false); }
   }
 
-  async function deleteNews() {
-    if (!item || busy) return;
+  async function reload() {
     setBusy(true);
     setError('');
     try {
-      await api(path, json({ expectedVersion: item.version }, 'DELETE'));
-      showToast('소식을 삭제했습니다.');
-      onClose(true);
-    } catch (reason) { setError(message(reason)); }
+      const latest = await api<{ event: News }>(newsPath(news.id));
+      setNews(latest.event);
+      setFields(editorFields(latest.event));
+      setPhoto(undefined);
+      setConflict(false);
+      setDiscard(false);
+      onReloaded();
+    } catch (reason) { setError(errorMessage(reason, '최신 소식을 불러오지 못했습니다.')); }
     finally { setBusy(false); }
   }
 
-  const imageUrl = image ? preview : !removeImage && item?.imagePath ? API_BASE + item.imagePath : '';
-  return <form className="news-editor" onSubmit={save}>
-    <h2>{item ? '소식 수정' : '새 소식'}</h2>
-    <AdminNotice error={error} />
-    <fieldset className="news-fields" disabled={busy}>
-      <label>이름<input required maxLength={120} value={fields.title} onChange={event => change('title', event.target.value)} /></label>
-      <div className="news-team">
-        <label htmlFor="news-team">팀</label>
-        <select id="news-team" required value={fields.category} onChange={event => change('category', event.target.value)}>
-          <option value="" disabled>팀 선택</option>{teams.map(team => <option key={team}>{team}</option>)}
-        </select>
-      </div>
-      <label className="news-wide">설명<textarea required rows={6} maxLength={5000} value={fields.description} onChange={event => change('description', event.target.value)} /></label>
-      <label className="news-wide">문의<input required maxLength={200} placeholder="담당자 또는 문의처" value={fields.contact} onChange={event => change('contact', event.target.value)} /></label>
-      <label className="news-wide">신청 링크 (선택)<input type="url" maxLength={2048} placeholder="https://" value={fields.applicationUrl} onChange={event => change('applicationUrl', event.target.value)} /></label>
-      <label>시작일 (선택)<input type="date" required={!!fields.endsOn} value={fields.startsOn} onChange={event => change('startsOn', event.target.value)} /></label>
-      <label>종료일 (선택)<input type="date" min={fields.startsOn || undefined} value={fields.endsOn} onChange={event => change('endsOn', event.target.value)} /></label>
-      <div className="news-wide news-image">
-        <label>이미지 1장 (선택)<input ref={imageInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
-          const file = event.target.files?.[0];
-          if (file) { setImage(file); setRemoveImage(false); }
-        }} /></label>
-        {imageUrl && <div className="news-image-preview"><img src={imageUrl} alt="소식 이미지 미리보기" /><button className="secondary-button" type="button" onClick={() => {
-          if (imageInput.current) imageInput.current.value = '';
-          setImage(null);
-          setRemoveImage(!!item?.imagePath);
-        }}>이미지 제거</button></div>}
-      </div>
-    </fieldset>
-    <div className="news-actions">
-      <button className="primary-button" type="submit" disabled={busy || confirmDelete}><Save size={17} /> {item ? '변경 저장' : '앱에 공개'}</button>
-      <button className="secondary-button" type="button" disabled={busy} onClick={() => onClose(false)}>목록으로</button>
-      {item && !confirmDelete && <button className="secondary-button news-delete" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}><Trash2 size={17} /> 소식 삭제</button>}
+  const { schedule } = fields;
+  return <AdminDialog title="소식 수정" onClose={requestClose}>
+    <div ref={feedback} className="news-feedback" tabIndex={-1}>
+      <AdminNotice error={error} />
+      {conflict && <button type="button" className="secondary-button" disabled={busy} onClick={reload}>최신 소식 불러오기 · 입력 초기화</button>}
+      {discard && <div className="news-discard">
+        <p>저장하지 않은 변경 사항을 버리시겠습니까?</p>
+        <button type="button" className="secondary-button" onClick={() => setDiscard(false)}>계속 수정</button>
+        <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>버리고 닫기</button>
+      </div>}
     </div>
-    {confirmDelete && <div className="news-confirm">
-      <p>이 소식을 삭제하면 앱 홈에서 사라집니다.</p>
-      <button className="secondary-button news-delete" type="button" disabled={busy} onClick={() => void deleteNews()}>삭제 확인</button>
-      <button className="secondary-button" type="button" disabled={busy} onClick={() => setConfirmDelete(false)}>취소</button>
-    </div>}
-  </form>;
+    <form className="news-form" onSubmit={save}>
+      <fieldset className="news-fields" aria-label="소식 편집" disabled={busy || conflict}>
+        <label className="itda-label">제목<input required maxLength={160} value={fields.title} onChange={event => update({ title: event.target.value })} /></label>
+        <label className="itda-label">본문<textarea rows={6} maxLength={10000} value={fields.description} onChange={event => update({ description: event.target.value })} /></label>
+        <fieldset className="news-schedule">
+          <legend>해시태그</legend>
+          <div className="news-hashtags">
+            {HASHTAGS.map(tag => <label className="news-all-day" key={tag}>
+              <input type="checkbox" checked={fields.hashtags.includes(tag)} onChange={event => {
+                const selected = event.target.checked ? [...fields.hashtags, tag] : fields.hashtags.filter(value => value !== tag);
+                update({ hashtags: HASHTAGS.filter(value => selected.includes(value)) });
+              }} /> #{tag}
+            </label>)}
+          </div>
+        </fieldset>
+        <fieldset className="news-schedule">
+          <legend>일정 (한국 시간)</legend>
+          <label className="news-all-day"><input type="checkbox" checked={schedule.allDay} onChange={event => {
+            const allDay = event.target.checked;
+            const convert = (value: string) => allDay ? value.slice(0, 10) : value && `${value}T00:00`;
+            update({ schedule: { start: convert(schedule.start), end: convert(schedule.end), allDay } });
+          }} /> 종일</label>
+          <div className="news-schedule-inputs">
+            <label className="itda-label">시작<input type={schedule.allDay ? 'date' : 'datetime-local'} value={schedule.start}
+              onChange={event => update({ schedule: { ...schedule, start: event.target.value } })} /></label>
+            <label className="itda-label">종료<input type={schedule.allDay ? 'date' : 'datetime-local'} value={schedule.end}
+              onChange={event => update({ schedule: { ...schedule, end: event.target.value } })} /></label>
+          </div>
+        </fieldset>
+        <fieldset className="news-photo">
+          <legend>소식 사진</legend>
+          {preview && <img src={preview} alt={`${fields.title} 안내 이미지 미리보기`} />}
+          <label className="itda-label">{preview ? '사진 교체' : '사진 선택'}
+            <input type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="news-photo-help" onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              if (file) setPhoto(file);
+              event.currentTarget.value = '';
+            }} />
+          </label>
+          <p className="itda-muted" id="news-photo-help">JPG, PNG, WebP 사진 한 장 · 원본 20MB 이하</p>
+          {photo && <button type="button" className="secondary-button" onClick={() => setPhoto(undefined)}>사진 선택 취소</button>}
+          {photo === undefined && savedPhoto && <button type="button" className="secondary-button" onClick={() => setPhoto(null)}>사진 제거</button>}
+          {photo === null && <button type="button" className="secondary-button" onClick={() => setPhoto(undefined)}>사진 제거 취소</button>}
+        </fieldset>
+        <EventLinksEditor links={fields.links} onChange={links => update({ links })} />
+        <label className="itda-label">공개 상태
+          <select value={fields.publicationStatus} onChange={event => update({ publicationStatus: event.target.value as Publication })}>
+            {Object.entries(PUBLICATION).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        {news.visibility === 'members' && <p className="itda-muted">공개하면 인증된 성도가 앱에서 볼 수 있습니다.</p>}
+      </fieldset>
+      <div className="news-form-actions">
+        <button type="button" className="secondary-button" disabled={busy} onClick={requestClose}>닫기</button>
+        <button type="submit" className="primary-button" disabled={busy || conflict || !dirty}><Save size={16} /> {busy ? '처리 중…' : '저장'}</button>
+      </div>
+    </form>
+  </AdminDialog>;
 }

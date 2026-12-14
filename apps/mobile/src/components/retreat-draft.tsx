@@ -6,7 +6,7 @@ import { authReturnTo } from '@/services/auth';
 
 export interface RetreatDraft {
   participantName: string; peerGroup: string; gender: Gender | ''; phoneNumber: string;
-  departureOption: DepartureOption; departureNote: string; prayerRequest: string;
+  departureOption: DepartureOption; departureNote: string;
 }
 type DraftState = { scope: string; draft: RetreatDraft; view: 'edit' | 'review'; reviewed: boolean; reviewedEventVersion: number | null; allowGuestLogin: boolean };
 type DraftContextValue = {
@@ -16,7 +16,7 @@ type DraftContextValue = {
   setReviewed(checked: boolean, eventVersion: number): void; beginGuestLogin(): void; clear(): void;
 };
 const DraftContext = createContext<DraftContextValue | null>(null);
-const blankDraft = (): RetreatDraft => ({ participantName: '', peerGroup: '', gender: '', phoneNumber: '', departureOption: 'main', departureNote: '', prayerRequest: '' });
+const blankDraft = (): RetreatDraft => ({ participantName: '', peerGroup: '', gender: '', phoneNumber: '', departureOption: 'main', departureNote: '' });
 function newState(scope: string): DraftState { return { scope, draft: blankDraft(), view: 'edit', reviewed: false, reviewedEventVersion: null, allowGuestLogin: false }; }
 function align(previous: DraftState, scope: string, allowResume: boolean): DraftState {
   if (previous.scope === scope) return previous;
@@ -27,9 +27,9 @@ export function retreatSessionScope(user: AppUser | null) { return user ? `${use
 
 // Form answers live only in this provider's memory. No URLs or device storage.
 export function RetreatDraftProvider({ children }: PropsWithChildren) {
-  const { user: sessionUser, needsKakaoProfile } = useSession();
+  const { user: sessionUser, signupProvider } = useSession();
   // Keep a guest draft unassigned until the logged-in account finishes signup.
-  const user = needsKakaoProfile ? null : sessionUser;
+  const user = signupProvider ? null : sessionUser;
   const pathname = usePathname();
   const scope = retreatSessionScope(user);
   const returnTo = authReturnTo();

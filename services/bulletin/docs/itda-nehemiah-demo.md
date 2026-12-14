@@ -28,7 +28,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/db/retreat-schema.sql
 | --- | --- |
 | `app_users` | `peer_group`, `gender`, `phone_number` — 재사용할 프로필 정보 |
 | `events` | `is_demo` — 가상 행사 표시 |
-| `registrations` | `retreat_answers` — 신청 당시 또래·성별·연락처, 출발 선택·메모, 기도 제목 |
+| `registrations` | `retreat_answers` — 신청 당시 또래·성별·연락처, 출발 선택·메모. 이전 체험 기록에는 기도 제목이 있을 수 있음 |
 
 업무 엔티티는 USER·EVENT·REGISTRATION을 그대로 사용합니다. 공개 콘텐츠는 `src/retreat-content.ts`, 입력 검증은 `src/retreat-validation.ts`, 등록 처리는 `src/retreats.ts`에 있습니다.
 
@@ -52,7 +52,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/db/retreat-schema.sql
 
 - 이름·또래·성별·연락처가 프로필에 이미 있으면 신청서에서 재사용합니다. 서버도 정규화한 저장값과 제출값을 비교하므로 화면의 잠금을 풀어 변조해도 `PROFILE_FIELD_LOCKED`로 거절합니다.
 - 비어 있던 프로필 값만 등록 시 채웁니다. 프로필 자체의 정정은 계정 화면 또는 `PATCH /v1/me`에서 수행하며, 기존 신청 답변을 함께 바꾸지는 않습니다.
-- 출발 선택은 `main`·`late`·`car`·`other`입니다. 자차·기타는 출발 메모가 필요합니다. 기도 제목은 선택 사항이며 최대 2,000자입니다. **출발 정보와 기도 제목은 USER 프로필에 저장하지 않습니다.**
+- 출발 선택은 `main`·`late`·`car`·`other`입니다. 자차·기타는 출발 메모가 필요합니다. 출발 정보는 신청 기록에 저장합니다. 첫 출시 신청서에는 기도 제목 입력란이 없으며, 이전 빌드가 전송한 기도 제목도 신규 신청에 저장하지 않습니다.
 - USER → EVENT → REGISTRATION 순서로 잠그고 자격·접수 기간·행사 버전을 검사합니다. 프로필 채움과 신청 저장은 같은 트랜잭션이며 하나가 실패하면 모두 되돌립니다.
 - 같은 계정·행사에는 신청 한 개만 유지합니다. 동일한 확정 요청의 재시도는 기존 신청을 반환하고, 다른 답변으로 다시 제출하면 `RETREAT_ALREADY_REGISTERED`로 거절합니다.
 - 취소 후 전용 신청서로 재신청하면 같은 신청 ID의 새 버전과 답변을 저장합니다. 늦게 도착한 과거 취소 요청은 새 신청을 취소하지 못합니다.

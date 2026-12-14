@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>주보 소식 반영 · 잇다 어드민</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color: #253847; background: #f4f7fa; }
+    body { margin: 0; }
+    main { max-width: 52rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+    a { color: #245574; }
+    section, form { background: white; border: 1px solid #d6e0e7; border-radius: .75rem; padding: 1.25rem; margin: 1rem 0; }
+    h1, h2 { margin: 1rem 0 .75rem; }
+    label { display: block; font-weight: 650; }
+    textarea { box-sizing: border-box; display: block; width: 100%; min-height: 10rem; resize: vertical; margin: .5rem 0 1rem; padding: .75rem; border: 1px solid #788e9f; border-radius: .4rem; }
+    button { background: #254b63; color: white; border: 0; border-radius: .4rem; padding: .7rem 1rem; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    :focus-visible { outline: 3px solid #3177a5; outline-offset: 3px; }
+    li { margin: .65rem 0; overflow-wrap: anywhere; }
+    details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #error { color: #963628; }
+  </style>
+  <script type="module" src="./good-news.js"></script>
+</head>
+<body>
+  <main>
+    <a href="/admin">잇다 어드민</a>
+    <h1>주보 소식 반영</h1>
+    <p id="identity" role="status">관리자 로그인을 확인하고 있습니다.</p>
+    <form id="source" hidden>
+      <label for="payload">승인할 주보 소식 JSON</label>
+      <textarea id="payload" required spellcheck="false" autocomplete="off"></textarea>
+      <button type="submit">반영 전 확인</button>
+    </form>
+    <section id="review" hidden>
+      <h2>반영 항목</h2>
+      <ol id="items"></ol>
+      <button id="apply" type="button">확인한 소식 반영</button>
+    </section>
+    <p id="error" role="alert" hidden></p>
+    <section id="results" hidden>
+      <h2>반영 결과</h2>
+      <ol id="receipts" aria-live="polite"></ol>
+    </section>
+  </main>
+</body>
+</html>

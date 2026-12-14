@@ -1,12 +1,13 @@
 import * as Crypto from 'expo-crypto';
-import * as Linking from 'expo-linking';
+import { nativeKakao } from './native-kakao';
 import type { AppUser, EventFilters, EventInput, EventItem, EventSyncStatus, LoginMethod, MergePreview, MobileProvider, Provider, Registration, RetreatAnnouncement, RetreatDetail, RetreatRegistration, RetreatRegistrationInput, SyncResult, TeamNews } from '@/domain/types';
 import { writableEvent } from '@/domain/event-input';
-import type { KakaoSignupInput } from '@/domain/kakao-profile';
-import { authClient, proofAuthClient, reauthClient, requireNativeAccountFlow, runAccountFlow, signInWith, type AuthClient } from './auth';
-import { APP_SCHEME } from './config';
+import type { PublishedMinistryTeam } from '@/domain/ministry-teams';
+import type { SignupProfileInput } from '@/domain/kakao-profile';
+import { authClient, endProofSessions, proofAuthClient, reauthClient, requireNativeAccountFlow, runAccountFlow, signInWith, type AuthClient } from './auth';
+
 import { ApiError } from './errors';
-import { secureStorage } from './secure-storage';
+import { removeSecureValue, secureStorage } from './secure-storage';
 import { request } from './transport';
 import { assertMobileLoginProvider } from './login-policy';
 export { ApiError } from './errors';
@@ -102,6 +103,8 @@ async function mergePreview(operation: Operation) {
   return mergeView(await request<MergeWire>(`/v1/account-merges/${pathId(operation.id)}/preview`, { headers: headers(operation) }), operation);
 }
 
+const registrationRecoveryHint = '중복 처리를 피하려면 다시 요청하기 전에 신청 상태를 먼저 확인해 주세요.';
+
 export const api = {
   async listNews() { return listAll<TeamNews>('/v1/news'); },
   async getNews(id: string) { return (await request<{ news: TeamNews }>(`/v1/news/${pathId(id)}`)).news; },
@@ -122,14 +125,17 @@ export const api = {
   },
   async getEvent(id: string) { return event((await request<{ event: WireEvent }>(`/v1/events/${pathId(id)}`)).event); },
   async register(eventId: string, input: { participantName: string; expectedEventVersion: number; expectedRegistrationVersion: number | null }) {
-    return registration((await request<{ registration: WireRegistration }>(`/v1/events/${pathId(eventId)}/registrations`, { method: 'POST', body: json({ ...input, expectedRegistrationVersion: input.expectedRegistrationVersion ?? 0 }) })).registration);
+    return registration((await request<{ registration: WireRegistration }>(`/v1/events/${pathId(eventId)}/registrations`, { method: 'POST', body: json({ ...input, expectedRegistrationVersion: input.expectedRegistrationVersion ?? 0 }), connectionRecoveryHint: registrationRecoveryHint })).registration);
   },
   async listMyRegistrations() { return (await listAll<WireRegistration>('/v1/me/registrations')).map(registration); },
-  async cancelRegistration(id: string, expectedVersion: number) { return registration((await request<{ registration: WireRegistration }>(`/v1/me/registrations/${pathId(id)}`, { method: 'DELETE', body: json({ expectedVersion }) })).registration); },
-  async updateRegistrationName(id: string, participantName: string, expectedVersion: number) { return registration((await request<{ registration: WireRegistration }>(`/v1/me/registrations/${pathId(id)}`, { method: 'PATCH', body: json({ participantName, expectedVersion }) })).registration); },
-  async updateProfile(input: { name: string; phoneNumber?: string | null }) { return user((await request<{ user: AppUser }>('/v1/me', { method: 'PATCH', body: json(input) })).user); },
-  async completeKakaoProfile(input: KakaoSignupInput) {
+  async cancelRegistration(id: string, expectedVersion: number) { return registration((await request<{ registration: WireRegistration }>(`/v1/me/registrations/${pathId(id)}`, { method: 'DELETE', body: json({ expectedVersion }), connectionRecoveryHint: registrationRecoveryHint })).registration); },
+  async updateRegistrationName(id: string, participantName: string, expectedVersion: number) { return registration((await request<{ registration: WireRegistration }>(`/v1/me/registrations/${pathId(id)}`, { method: 'PATCH', body: json({ participantName, expectedVersion }), connectionRecoveryHint: registrationRecoveryHint })).registration); },
+  async updateProfile(input: { cellName?: string | null; teamName?: string | null }) { return user((await request<{ user: AppUser }>('/v1/me', { method: 'PATCH', body: json(input) })).user); },
+  async completeProfile(input: SignupProfileInput) {
     return user((await request<{ user: AppUser }>('/v1/me/complete-profile', { method: 'POST', body: json(input) })).user);
+  },
+  async getMinistries() {
+    return (await request<{ teams: PublishedMinistryTeam[] }>('/v1/ministries')).teams;
   },
   async getRetreat(): Promise<RetreatDetail> {
     const { retreat } = await request<{ retreat: WireRetreat }>('/v1/retreats/nehemiah-winter');
@@ -145,17 +151,19 @@ export const api = {
     return data.registration ? { ...registration(data.registration), retreatSlug: data.registration.retreatSlug, answers: data.registration.answers } : null;
   },
   async registerRetreat(input: RetreatRegistrationInput): Promise<RetreatRegistration> {
-    const data = await request<{ registration: WireRegistration & { retreatSlug: string; answers: RetreatRegistration['answers'] } }>('/v1/retreats/nehemiah-winter/registrations', { method: 'POST', body: json(input) });
+    const data = await request<{ registration: WireRegistration & { retreatSlug: string; answers: RetreatRegistration['answers'] } }>('/v1/retreats/nehemiah-winter/registrations', { method: 'POST', body: json(input), connectionRecoveryHint: registrationRecoveryHint });
     return { ...registration(data.registration), retreatSlug: data.registration.retreatSlug, answers: data.registration.answers };
   },
-  async requestMemberVerification() { return user((await request<{ user: AppUser }>('/v1/me/member-verification', { method: 'POST', body: '{}' })).user); },
+  async requestMemberVerification(accepted: boolean) {
+    const input = accepted ? { memberInformationConsent: true } : {};
+    return user((await request<{ user: AppUser }>('/v1/me/member-verification', { method: 'POST', body: json(input) })).user);
+  },
   listLoginMethods: methods,
   async linkLoginMethod(provider: Provider) {
     assertMobileLoginProvider(provider);
     return runAccountFlow(async () => {
     const client = await reauthenticate();
-    const result = await client.linkSocial({ provider, callbackURL: Linking.createURL('/auth/callback', { scheme: APP_SCHEME }) });
-    if (result.error) throw new ApiError(result.error.code || 'LINK_FAILED', result.error.message || '로그인 수단을 연결하지 못했습니다.');
+    await nativeKakao(client, 'link');
     const after = (await request<{ methods: { provider: string }[] }>('/v1/me/login-methods')).methods;
     if (!after.some(item => item.provider === provider)) throw new ApiError('LINK_NOT_COMPLETED', '연결이 완료되지 않았습니다. 이미 별도 계정이 있다면 계정 통합을 이용해 주세요.');
     });
@@ -178,14 +186,15 @@ export const api = {
     await request('/v1/account/session', { client: proofAuthClient });
     await request(`/v1/account-merges/${pathId(operation.id)}/prove`, { method: 'POST', body: '{}', client: proofAuthClient, headers: headers(operation) });
     return mergePreview(operation);
-    });
+    }, true);
   },
   async getMerge(requestId: string): Promise<MergePreview> {
     const operation = await loadOperation(requestId);
     const state = await request<{ status: string }>(`/v1/account-merges/${pathId(requestId)}/status`, { headers: headers(operation) });
     const previous = mergePreviews.get(requestId);
     if (['completed', 'cancelled', 'expired'].includes(state.status)) {
-      if (previous) return { ...previous, status: state.status as 'completed' | 'cancelled' | 'expired' };
+      await endProofSessions();
+      if (previous && previous.targetUser.id === (await request<{ user: { id: string } }>('/v1/account/session')).user.id) return { ...previous, status: state.status as 'completed' | 'cancelled' | 'expired' };
       throw new ApiError('OPERATION_FINISHED', state.status === 'completed' ? '통합이 완료되었습니다. 다시 로그인해 주세요.' : '종료된 요청입니다. 로그인 수단 화면에서 다시 시작해 주세요.');
     }
     return mergePreview(operation);
@@ -195,7 +204,7 @@ export const api = {
     const client = await reauthenticate();
     await request(`/v1/admin/account-merges/${pathId(preview.requestId)}/approve`, { method: 'POST', client, body: json({ snapshotHash: preview.previewToken }) });
     return mergePreview(await loadOperation(preview.requestId));
-    });
+    }, true);
   },
   async confirmMerge(preview: MergePreview) {
     const operation = await loadOperation(preview.requestId);
@@ -205,8 +214,11 @@ export const api = {
       const state = await request<{ status: string }>(`/v1/account-merges/${pathId(operation.id)}/status`, { headers: headers(operation) });
       if (state.status !== 'completed') throw reason;
     }
+    await endProofSessions();
+    mergePreviews.delete(operation.id);
+    await removeSecureValue(`itda.operation.${operation.id}`);
   },
-  async cancelMerge(requestId: string) { const operation = await loadOperation(requestId); await request(`/v1/account-merges/${pathId(requestId)}/cancel`, { method: 'POST', body: '{}', headers: headers(operation) }); },
+  async cancelMerge(requestId: string) { const operation = await loadOperation(requestId); await request(`/v1/account-merges/${pathId(requestId)}/cancel`, { method: 'POST', body: '{}', headers: headers(operation) }); await endProofSessions(); mergePreviews.delete(requestId); await removeSecureValue(`itda.operation.${requestId}`); },
   async listAdminEvents() { return (await listAll<WireEvent>('/v1/admin/events')).map(event); },
   getEventSyncStatus() { return request<EventSyncStatus>('/v1/admin/event-sync'); },
   async runEventSync() {
@@ -236,6 +248,8 @@ export const api = {
   async deleteAccount() {
     return runAccountFlow(async (): Promise<DeletionResult> => {
       requireNativeAccountFlow();
+      // Finish unrelated account proofs before deletion invalidates all of this user's sessions.
+      await endProofSessions();
       let client = authClient;
       const prepareKey = Crypto.randomUUID();
       const prepare = (proofClient: AuthClient) => request<Omit<Operation, 'confirmKey'>>('/v1/me/delete/prepare', {
@@ -258,7 +272,7 @@ export const api = {
         if (state.status !== 'completed' || !state.result) throw reason;
         return state.result;
       }
-    });
+    }, true); // finishAccountDeletion clears local sessions after the server commits.
   },
 };
 export type ItdaApi = typeof api;
