@@ -20,9 +20,13 @@ export async function openAnnouncementLink(url: string) {
   await Linking.openURL(url);
 }
 
+export function safeAnnouncementLinks(links: EventItem['externalLinks']) {
+  return links?.filter(link => destination(link.url)) ?? [];
+}
+
 export function AnnouncementLinks({ links }: { links: EventItem['externalLinks'] }) {
   const action = useAction();
-  const safeLinks = links?.filter(link => destination(link.url)) ?? [];
+  const safeLinks = safeAnnouncementLinks(links);
   if (!safeLinks.length) return null;
   return <Section title="관련 링크">
     {safeLinks.map(({ label, url }) => <Button key={url} label={label} icon="arrow-up-right" variant="secondary"

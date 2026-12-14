@@ -6,7 +6,7 @@ import { AppIcon } from '@/components/app-icon';
 import { categoryLabel, eventStatus, formatEventRange } from '@/components/event-card';
 import type { EventItem } from '@/domain/types';
 import { seoulDayStart } from '@/domain/event-discovery';
-import { palette } from '@/theme/tokens';
+import { elevation, palette } from '@/theme/tokens';
 
 function compactDate(event: EventItem) {
   const date = event.startsAt ? new Date(event.startsAt) : null;
@@ -35,17 +35,17 @@ export function CompactEventCard({ event, now, inCalendar = false }: { event: Ev
     accessibilityLabel={label}
     accessibilityHint="소식의 자세한 안내를 엽니다"
     onPress={() => router.push({ pathname: '/events/[id]', params: { id: event.id } })}
-    style={({ pressed }) => [styles.card, inCalendar && styles.calendarCard, accent && { borderColor: accent }, pressed && styles.pressed]}
+    style={({ pressed }) => [styles.card, inCalendar && styles.calendarCard, pressed && styles.pressed]}
   >
-    {!inCalendar && <View style={[styles.dateTile, event.category === 'recruitment' && styles.peachTile, accent && { backgroundColor: accent + '15' }]} accessible={false}>
-      <Text style={styles.month}>{date.month}</Text>
-      <Text style={[styles.day, date.day === '미정' && styles.undated]}>{date.day}</Text>
+    {!inCalendar && <View style={[styles.dateTile, event.category === 'recruitment' && styles.peachTile, accent && { backgroundColor: accent + '14' }]} accessible={false}>
+      <Text style={[styles.month, accent && { color: accent }]}>{date.month}</Text>
+      <Text style={[styles.day, date.day === '미정' && styles.undated, accent && { color: accent }]}>{date.day}</Text>
     </View>}
     <View style={styles.copy}>
       <Text numberOfLines={2} style={styles.title}>{event.title}</Text>
       <Text numberOfLines={2} style={styles.metadata}>{metadata}</Text>
       <EventHashtags tags={event.hashtags} />
-      <Text style={[styles.status, status.tone === 'red' && styles.cancelled]}>{status.label}</Text>
+      {status.label !== '일정 안내' && <Text style={[styles.status, status.tone === 'red' && styles.cancelled]}>{status.label}</Text>}
     </View>
     <View style={styles.trailing}>
       <AppIcon name="chevron-right" size={13} color={palette.muted} />
@@ -54,7 +54,7 @@ export function CompactEventCard({ event, now, inCalendar = false }: { event: Ev
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 90, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 20, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 84, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, ...elevation.card },
   calendarCard: { minHeight: 72, borderRadius: 16 },
   pressed: { opacity: 0.75 },
   dateTile: { width: 52, minHeight: 64, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, borderRadius: 16, backgroundColor: palette.sageLight },
