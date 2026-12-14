@@ -21,7 +21,7 @@ function loadService(name, imports, fetch) {
   return exports;
 }
 
-for (const [os, version, transport] of [['android', 36, 'https'], ['ios', '17.4', 'https'], ['ios', '17.3', 'scheme']]) {
+for (const [os, version, transport] of [['android', 36, 'https'], ['ios', '18.7.12', 'scheme'], ['ios', '17.3', 'scheme']]) {
   test(os + ' ' + version + ' Kakao returns to the initiating app and exchanges the code once', async () => {
     let completion;
     const browser = { openAuthSessionAsync: async (proxy, redirect, options) => {

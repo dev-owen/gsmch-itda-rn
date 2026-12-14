@@ -6,21 +6,16 @@ import { kakaoCallbackStatus } from './login-policy';
 import { ApiError } from './errors';
 import type { AuthClient } from './auth';
 
-function verifiedLinksAvailable() {
-  if (!API_ORIGIN.startsWith('https://')) return false;
-  if (Platform.OS !== 'ios') return true;
-  const [major, minor] = String(Platform.Version).split('.').map(Number);
-  return major > 17 || (major === 17 && minor >= 4);
-}
-
 export async function nativeKakao(client: AuthClient, action: 'login' | 'link', proof = false, additionalData = {}) {
   const verifier = Array.from(await Crypto.getRandomBytesAsync(32), value => value.toString(16).padStart(2, '0')).join('');
   const challenge = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier);
-  const verified = verifiedLinksAvailable();
+  // iOS delivers the custom-scheme callback to the calling ASWebAuthenticationSession
+  // even when the cached associated-domain file has not picked up webcredentials.
+  const useHttpsCallback = Platform.OS !== 'ios' && API_ORIGIN.startsWith('https://');
   const screen = proof ? 'proof' : 'callback';
-  const redirect = verified ? API_ORIGIN + '/auth/' + screen : 'itda://auth/' + screen;
+  const redirect = useHttpsCallback ? API_ORIGIN + '/auth/' + screen : 'itda://auth/' + screen;
   const completion = new URL('/auth/native-complete', API_ORIGIN);
-  completion.search = new URLSearchParams({ challenge, screen, transport: verified ? 'https' : 'scheme', action }).toString();
+  completion.search = new URLSearchParams({ challenge, screen, transport: useHttpsCallback ? 'https' : 'scheme', action }).toString();
   const headers = new Headers({ 'Content-Type': 'application/json', 'expo-origin': 'itda://' });
   if (action === 'link') headers.set('Cookie', await client.getCookie());
   const start = await fetch(API_ORIGIN + (action === 'link' ? '/v1/me/login-methods/link' : '/api/auth/sign-in/social'), {
@@ -35,7 +30,7 @@ export async function nativeKakao(client: AuthClient, action: 'login' | 'link', 
   // The patched proxy transfers only the server-issued OAuth state to the system browser.
   const proxy = new URL('/api/auth/expo-authorization-proxy', API_ORIGIN);
   proxy.searchParams.set('authorizationURL', authorization.href);
-  const result = await openAuthSessionAsync(proxy.href, redirect, { preferEphemeralSession: true, preferUniversalLinks: verified });
+  const result = await openAuthSessionAsync(proxy.href, redirect, { preferEphemeralSession: true, preferUniversalLinks: useHttpsCallback });
   if (result.type !== 'success') throw new ApiError('SIGN_IN_CANCELLED', '카카오 로그인이 취소되었습니다.');
   const status = kakaoCallbackStatus(result.url, redirect);
   if (!status) throw new ApiError('INVALID_CALLBACK_URL', '잇다 로그인 복귀 주소를 확인하지 못했습니다.');
