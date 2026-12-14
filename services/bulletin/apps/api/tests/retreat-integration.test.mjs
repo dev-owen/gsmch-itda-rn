@@ -29,6 +29,7 @@ async function fixture(run) {
       registration_opens_at=now()-interval '1 day',registration_closes_at=now()+interval '29 days',
       cancellation_closes_at=now()+interval '29 days' WHERE id=$1`, [DEMO_EVENT_ID]);
     await pool.query("INSERT INTO app_users(user_id,name,role) VALUES ('member','','user'),('admin','관리자','admin')");
+    await pool.query("INSERT INTO admin_users(user_id,access_scope) VALUES ('admin','members')");
     const actor = { userId: 'member', authVersion: 1 }, admin = { userId: 'admin', authVersion: 1 };
     const event = async () => (await pool.query('SELECT * FROM events WHERE id=$1', [DEMO_EVENT_ID])).rows[0];
     const input = async (fields = {}) => ({ participantName: '홍길동', peerGroup: '96또래', gender: 'male', phoneNumber: '010-1234-5678',
@@ -46,7 +47,8 @@ test('PostgreSQL retreat: first application atomically fills missing reusable pr
   const profile = (await pool.query("SELECT * FROM app_users WHERE user_id='member'")).rows[0];
   assert.equal(profile.name, '홍길동'); assert.equal(profile.peer_group, '96또래'); assert.equal(profile.gender, 'male'); assert.equal(profile.phone_number, '01012345678');
   assert.equal(profile.prayer_request, undefined); assert.equal(profile.departure_option, undefined);
-  assert.equal(result.registration.retreat_answers.prayerRequest, '개인 기도 제목');
+  assert.equal(result.registration.retreat_answers.prayerRequest, null);
+  assert.equal((await pool.query('SELECT retreat_answers FROM registrations')).rows[0].retreat_answers.prayerRequest, null);
   assert.equal(result.registration.status, 'confirmed');
   assert.equal(memberView(profile).phoneNumber, '01012345678');
   const view = registrationView(result.registration, result.event);
@@ -70,8 +72,12 @@ test('PostgreSQL retreat: duplicate/concurrent requests keep one row and cannot 
   assert.equal(new Set(results.map((result) => result.registration.id)).size, 1);
   assert.equal((await pool.query('SELECT * FROM registrations')).rowCount, 1);
   assert.equal((await pool.query("SELECT version FROM app_users WHERE user_id='member'")).rows[0].version, 2);
-  await assert.rejects(() => registerForRetreat(pool, actor, { ...body, prayerRequest: '몰래 변경' }), { code: 'RETREAT_ALREADY_REGISTERED' });
-  assert.equal((await pool.query('SELECT retreat_answers FROM registrations')).rows[0].retreat_answers.prayerRequest, '개인 기도 제목');
+  await assert.rejects(() => registerForRetreat(pool, actor, { ...body, departureOption: 'late' }), { code: 'RETREAT_ALREADY_REGISTERED' });
+  const { prayerRequest: omitted, ...currentInput } = body;
+  await pool.query("UPDATE registrations SET retreat_answers=retreat_answers || jsonb_build_object('prayerRequest', $1::text)", [omitted]);
+  const retry = await registerForRetreat(pool, actor, currentInput);
+  assert.equal(retry.registration.id, results[0].registration.id);
+  assert.equal(retry.registration.retreat_answers.prayerRequest, omitted);
 }));
 
 test('PostgreSQL retreat: generic application/name routes cannot bypass the retreat form or locked identity', { skip: !databaseUrl }, async () => fixture(async ({ pool, actor, admin, event, input }) => {
@@ -85,9 +91,19 @@ test('PostgreSQL retreat: generic application/name routes cannot bypass the retr
   await assert.rejects(() => updateMemberProfile(pool, actor, { name: '변경되면 안 되는 이름', peerGroup: '97또래' }), { code: 'PROFILE_FIELDS_READ_ONLY' });
   await assert.rejects(() => updateMemberProfile(pool, actor, { gender: null }), { code: 'PROFILE_FIELDS_READ_ONLY' });
   assert.deepEqual((await pool.query('SELECT * FROM app_users WHERE user_id=$1', [actor.userId])).rows[0], original);
-  const updated = await updateMemberProfile(pool, actor, { name: '새 이름', peerGroup: original.peer_group, gender: original.gender, phoneNumber: '010 7777 8888' });
-  assert.equal(updated.name, '새 이름'); assert.equal(updated.phone_number, '01077778888');
-  assert.equal(updated.peer_group, original.peer_group); assert.equal(updated.gender, original.gender);
+  for (const patch of [{ name: '새 이름' }, { phoneNumber: '010 7777 8888' }]) {
+    await assert.rejects(() => updateMemberProfile(pool, actor, patch), { code: 'PROFILE_FIELDS_READ_ONLY' });
+  }
+  const updated = await updateMemberProfile(pool, actor, { cellName: ' 새 셀 ', teamName: '예배팀' });
+  assert.equal(updated.name, original.name);
+  assert.equal(updated.phone_number, original.phone_number);
+  assert.equal(updated.peer_group, original.peer_group);
+  assert.equal(updated.gender, original.gender);
+  assert.equal(updated.cell_name, '새 셀');
+  assert.equal(updated.team_name, '예배팀');
+  const cleared = await updateMemberProfile(pool, actor, { cellName: null });
+  assert.equal(cleared.cell_name, null);
+  assert.equal(cleared.team_name, '예배팀');
   assert.equal((await pool.query('SELECT participant_name FROM registrations')).rows[0].participant_name, '홍길동');
   await assert.rejects(() => updateMemberProfile(pool, actor, { role: 'admin' }));
 }));
@@ -126,7 +142,7 @@ test('PostgreSQL retreat: late registration failure rolls back newly filled prof
   assert.equal((await pool.query('SELECT * FROM registrations')).rowCount, 0);
 }));
 
-test('PostgreSQL retreat HTTP: guest can read the fictional form content but cannot submit/read private answers', { skip: !databaseUrl }, async () => fixture(async ({ pool, actor, input }) => {
+test('PostgreSQL retreat HTTP: guest can read the retreat announcement but cannot submit or read private answers', { skip: !databaseUrl }, async () => fixture(async ({ pool, actor, input }) => {
   await registerForRetreat(pool, actor, await input());
   const api = new Hono();
   api.use('*', async (c, next) => { c.set('pool', pool); await next(); });
@@ -136,18 +152,20 @@ test('PostgreSQL retreat HTTP: guest can read the fictional form content but can
   const data = await response.json(); assert.equal(data.retreat.isDemo, true); assert.equal(data.retreat.departureOptions.length, 4);
   assert.deepEqual(await (await api.request('/v1/retreats/nehemiah-winter?view=home')).json(), data);
   const text = JSON.stringify(data); assert.equal(text.includes('홍길동'), false); assert.equal(text.includes('01012345678'), false); assert.equal(text.includes('개인 기도 제목'), false);
+  assert.equal(data.retreat.event.registrationStatus, 'disabled');
   assert.equal(data.retreat.event.memberDetails, undefined); assert.equal(data.retreat.event.retreat_answers, undefined);
   assert.equal((await api.request('/v1/me/retreats/nehemiah-winter/registration')).status, 401);
   const rejected = await api.request('/v1/retreats/nehemiah-winter/registrations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(await input()) });
-  assert.equal(rejected.status, 401); assert.equal((await pool.query('SELECT * FROM registrations')).rowCount, 1);
+  assert.equal(rejected.status, 410); assert.equal((await pool.query('SELECT * FROM registrations')).rowCount, 1);
   await pool.query("UPDATE events SET publication_status='hidden' WHERE id=$1", [DEMO_EVENT_ID]);
   assert.equal((await api.request('/v1/retreats/nehemiah-winter')).status, 404);
   const home = await api.request('/v1/retreats/nehemiah-winter?view=home');
   assert.equal(home.status, 200);
-  assert.deepEqual(await home.json(), { announcement: {
-    title: '2027 느헤미야 동계수련회',
-    slogan: 'Along·Belong·Come along',
-    meaning: '각자가 하나님을 따르고(Along), 공동체로 모여(Belong), 모두가 세상 가운데서 주님을 따르자(Come along)',
-    scriptureReference: '요 17:23',
-  } });
+  const { announcement } = await home.json();
+  assert.equal(announcement.title, '2027 느헤미야 동계수련회');
+  assert.equal(announcement.slogan, 'Along·Belong·Come along');
+  assert.equal(announcement.scriptureReference, '요 17:23');
+  assert.equal(announcement.location.name, '여주중앙청소년수련원');
+  assert.equal(announcement.contact.phoneNumber, '010-6577-8498');
+  assert.deepEqual(announcement.schedule.map(day => day.items.length), [10, 9, 3]);
 }));

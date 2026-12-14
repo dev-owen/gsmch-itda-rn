@@ -3,7 +3,6 @@ import { addOAuthServerContext, APIError, createAuthMiddleware, getOAuthState } 
 import { expo } from '@better-auth/expo';
 import type { Pool } from 'pg';
 import type { Bindings } from './types';
-import { automaticAdminRegistration, registerGoogleAdmin } from './admin-registration.js';
 import { assertLoginPolicy, LoginPolicyError } from './login-policy.js';
 import { appleConfiguration, exchangeAppleCode } from './provider-credentials.js';
 import { PRIVACY_REQUIRED, PRIVACY_VERSION } from './privacy.js';
@@ -18,14 +17,19 @@ function oauthProvider(context: { path?: string; request?: Request; body?: Recor
 }
 
 async function privacyAccepted(additionalData: Record<string, unknown> | undefined, path: string | undefined) {
-  const value = path === '/sign-in/social' ? additionalData?.privacyConsentVersion : (await getOAuthState())?.serverContext?.privacyConsentVersion;
-  return value === PRIVACY_VERSION;
+  const consent = path === '/sign-in/social' ? additionalData : (await getOAuthState())?.serverContext;
+  return consent?.privacyConsentVersion === PRIVACY_VERSION && consent.ageConfirmed === true;
 }
 
 export function createAuth(env: Bindings, pool: Pool) {
   const origins = authOrigins(env);
   const apple = appleConfiguration(env);
   const appleRevocations = new Map<string, string>();
+  function credentialFields<T extends { idToken?: string | null }>(data: T) {
+    const revocation = data.idToken && appleRevocations.get(data.idToken);
+    return { ...data, accessToken: null, refreshToken: null, idToken: null,
+      ...(revocation ? { appleRevocationToken: revocation } : {}) };
+  }
   return betterAuth({
     database: pool,
     secret: env.BETTER_AUTH_SECRET,
@@ -43,10 +47,12 @@ export function createAuth(env: Bindings, pool: Pool) {
         throw new APIError(error.status === 400 ? 'BAD_REQUEST' : 'FORBIDDEN', { code: error.code, message: error.message });
       }
       const version = body.additionalData?.privacyConsentVersion;
-      if (context.path === '/sign-in/social' && version !== undefined && version !== PRIVACY_VERSION) {
-        throw new APIError('BAD_REQUEST', { code: 'PRIVACY_CONSENT_REQUIRED', message: PRIVACY_REQUIRED });
+      if (context.path === '/sign-in/social' && version !== undefined) {
+        if (!await privacyAccepted(body.additionalData, context.path)) {
+          throw new APIError('BAD_REQUEST', { code: 'PRIVACY_CONSENT_REQUIRED', message: PRIVACY_REQUIRED });
+        }
+        if (body.provider === 'kakao') await addOAuthServerContext({ privacyConsentVersion: version, ageConfirmed: true });
       }
-      if (body.provider === 'kakao' && version === PRIVACY_VERSION) await addOAuthServerContext({ privacyConsentVersion: version });
       if (appleNative) {
         const { token, nonce } = body.idToken;
         const code = body.additionalData?.appleAuthorizationCode;
@@ -80,7 +86,7 @@ export function createAuth(env: Bindings, pool: Pool) {
       }
     } },
     emailAndPassword: { enabled: false },
-    account: { additionalFields: { appleRevocationToken: { type: 'string', required: false, input: false, returned: false } }, accountLinking: {
+    account: { encryptOAuthTokens: true, additionalFields: { appleRevocationToken: { type: 'string', required: false, input: false, returned: false } }, accountLinking: {
       enabled: true, disableImplicitLinking: true, allowDifferentEmails: true,
       allowUnlinkingAll: false, updateUserInfoOnLink: false,
     } },
@@ -100,14 +106,8 @@ export function createAuth(env: Bindings, pool: Pool) {
         }
       } } },
       account: {
-        create: { before: async (data) => {
-          const token = data.idToken && appleRevocations.get(data.idToken);
-          if (token) return { data: { ...data, idToken: null, appleRevocationToken: token } };
-        } },
-        update: { before: async (data) => {
-          const token = data.idToken && appleRevocations.get(data.idToken);
-          if (token) return { data: { ...data, idToken: null, appleRevocationToken: token } };
-        } },
+        create: { before: async data => ({ data: credentialFields(data) }) },
+        update: { before: async data => ({ data: credentialFields(data) }) },
       },
       session: { create: { before: async (session, context) => {
       const current = await pool.query<{ auth_version: number; status: string }>(
@@ -120,13 +120,11 @@ export function createAuth(env: Bindings, pool: Pool) {
       if ((provider === 'apple' || provider === 'kakao') && await privacyAccepted(context?.body?.additionalData, path)) {
         await pool.query(`INSERT INTO app_users (user_id, name, role, privacy_policy_version, privacy_consented_at)
           SELECT id,left(btrim(COALESCE(name,'')),50),
-            CASE WHEN EXISTS (SELECT 1 FROM admin_users WHERE user_id=$1) THEN 'admin' ELSE 'user' END,$2,now() FROM "user" WHERE id=$1
+            CASE WHEN EXISTS (SELECT 1 FROM admin_users WHERE user_id=$1 AND access_scope IS NOT NULL) THEN 'admin' ELSE 'user' END,$2,now() FROM "user" WHERE id=$1
           ON CONFLICT (user_id) DO UPDATE SET privacy_policy_version=EXCLUDED.privacy_policy_version, privacy_consented_at=now()
           WHERE app_users.status='active' AND app_users.auth_version=$3 AND app_users.privacy_policy_version IS DISTINCT FROM $2`,
         [session.userId, PRIVACY_VERSION, authVersion]);
       }
-      if (provider === 'google' && automaticAdminRegistration(env)
-        && !await registerGoogleAdmin(pool, session.userId, authVersion)) return false;
       return { data: { ...session, authVersion, authProviderId: provider } };
     } } } },
     socialProviders: {

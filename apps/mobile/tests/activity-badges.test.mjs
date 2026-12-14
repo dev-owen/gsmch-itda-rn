@@ -1,78 +1,72 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { badgeProgressText, getActivityBadges } from '../src/domain/activity-badges.ts';
+import test from 'node:test';
+import { awardActivity, emptyProgress, getActivityBadges, hasConfirmedAttendance, restoreActivityProgress } from '../src/domain/activity-badges.ts';
+import { getMinistryQuizProgress, isCorrectMinistryAnswer, ministryQuizzes } from '../src/domain/ministry-quizzes.ts';
 
-const at = day => `2026-11-${String(day).padStart(2, '0')}T09:00:00.000Z`;
-const event = { lifecycleStatus: 'completed', isDemo: false };
+const teams = Object.keys(ministryQuizzes);
+const earned = (progress, attended = false) => getActivityBadges(progress, attended).filter(badge => badge.earned).map(badge => badge.id);
 
-function registration(n, overrides = {}) {
-  return {
-    id: `registration-${n}`,
-    eventId: `event-${n}`,
-    status: 'confirmed',
-    attendanceStatus: 'present',
-    createdAt: at(1),
-    confirmedAt: at(1),
-    checkedAt: at(n + 1),
-    event,
-    ...overrides,
-  };
-}
+test('the first visit and first news read earn separate badges once', () => {
+  const visit = { kind: 'team', id: 'worship' };
+  const news = { kind: 'news' };
+  const started = awardActivity(emptyProgress, visit);
+  assert.deepEqual(earned(started), ['ministry']);
+  assert.equal(awardActivity(started, visit), started);
 
-test('an empty profile starts with the first application goal', () => {
-  const activity = getActivityBadges([]);
-  assert.deepEqual(activity.badges.map(badge => badge.progress), [0, 0, 0, 0]);
-  assert.equal(activity.recent.length, 0);
-  assert.equal(activity.next?.id, 'first-registration');
-  assert.equal(badgeProgressText(activity.next), '행사 신청 0 / 1회');
+  const withNews = awardActivity(started, news);
+  assert.deepEqual(earned(withNews), ['news', 'ministry']);
+  assert.equal(awardActivity(withNews, news), withNews);
+
+  const explored = teams.reduce((progress, id) => awardActivity(progress, { kind: 'team', id }), withNews);
+  assert.deepEqual(earned(explored), ['news', 'ministry', 'explorer']);
 });
 
-test('the first application survives cancellation and keeps its original date after reapplying', () => {
-  const first = registration(1, { status: 'cancelled', attendanceStatus: 'unmarked', confirmedAt: at(6), event: { ...event, lifecycleStatus: 'cancelled' } });
-  const later = registration(2, { createdAt: at(3), confirmedAt: at(3), attendanceStatus: 'unmarked' });
-  const activity = getActivityBadges([later, first]);
-  assert.equal(activity.firstRegistrationId, first.id);
-  assert.equal(activity.badges[0].earnedAt, at(1));
-  assert.equal(activity.next?.id, 'first-attendance');
-  assert.equal(getActivityBadges([{ ...first, status: 'confirmed' }, later]).badges[0].earnedAt, at(1));
+test('only valid, distinct short answers unlock quiz badges', () => {
+  const first = awardActivity(emptyProgress, { kind: 'ministryQuiz', id: teams[0] });
+  assert.deepEqual(earned(first), ['first-answer']);
+  const partial = teams.slice(1, -1).reduce((progress, id) => awardActivity(progress, { kind: 'ministryQuiz', id }), first);
+  assert.deepEqual(getMinistryQuizProgress([...partial.solvedMinistryQuizzes, teams[0], 'unknown']), {
+    correct: 9, total: 10, complete: false,
+  });
+  assert.equal(awardActivity(partial, { kind: 'ministryQuiz', id: teams[0] }), partial);
+  const completed = awardActivity(partial, { kind: 'ministryQuiz', id: teams.at(-1) });
+  assert.deepEqual(earned(completed), ['first-answer', 'quiz-complete']);
 });
 
-test('all demo data is excluded and only one confirmed attendance per real event counts', () => {
-  const real = registration(1);
-  const demo = registration(3, { event: { ...event, isDemo: true } });
-  assert.equal(getActivityBadges([demo]).recent.length, 0);
-  const activity = getActivityBadges([
-    real,
-    registration(2, { eventId: real.eventId }),
-    demo,
-    registration(4, { status: 'cancelled' }),
-    registration(5, { event: { ...event, lifecycleStatus: 'cancelled' } }),
-    registration(6, { attendanceStatus: 'unmarked' }),
-    registration(7, { attendanceStatus: 'absent' }),
-    registration(8, { event: undefined }),
-  ]);
-  assert.deepEqual(activity.badges.map(badge => badge.progress), [1, 1, 1, 1]);
-  assert.equal(activity.badges[1].earnedAt, at(2));
-  assert.equal(badgeProgressText(activity.next), '행사 출석 1 / 3회');
+test('keyword grading accepts spacing, case, Unicode variants and listed aliases only', () => {
+  for (const [id, { answer, aliases = [] }] of Object.entries(ministryQuizzes)) {
+    assert.equal(isCorrectMinistryAnswer(id, answer), true);
+    for (const alias of aliases) assert.equal(isCorrectMinistryAnswer(id, alias), true);
+    assert.equal(isCorrectMinistryAnswer(id, ''), false);
+    assert.equal(isCorrectMinistryAnswer(id, `오답 ${answer}`), false);
+  }
+  assert.equal(isCorrectMinistryAnswer('global-missions', 'ｍ.ｓ.ｔ.'), true);
+  assert.equal(isCorrectMinistryAnswer('finance', '헌금 계수.'), true);
+  assert.equal(isCorrectMinistryAnswer('worship', '방 송 팀'), true);
+  assert.equal(isCorrectMinistryAnswer('worship', '자막'), false);
 });
 
-test('threshold dates remain tied to attendance milestones and progress reflects corrections', () => {
-  const records = [1, 2, 3, 4, 5, 6].map(n => registration(n)).reverse();
-  const completed = getActivityBadges(records);
-  assert.equal(completed.next, undefined);
-  assert.deepEqual(completed.badges.map(badge => badge.progress), [1, 1, 3, 5]);
-  assert.deepEqual(completed.badges.map(badge => badge.earnedAt), [at(1), at(2), at(4), at(6)]);
-  assert.deepEqual(completed.recent.slice(0, 2).map(badge => badge.id), ['five-attendances', 'three-attendances']);
-
-  const corrected = getActivityBadges(records.map((item, i) => i < 2 ? { ...item, attendanceStatus: 'absent' } : item));
-  assert.equal(corrected.next?.id, 'five-attendances');
-  assert.equal(corrected.next?.progress, 4);
-  assert.equal(corrected.next?.earnedAt, null);
+test('saved visits, news and an earned quiz completion badge survive the transition from points', () => {
+  const migrated = restoreActivityProgress({ points: 25, teams: ['worship', 'unknown', 'worship'],
+    newsDay: 0, churchNewsDay: 10, solvedMinistryQuizzes: [...teams, 'obsolete'] });
+  assert.deepEqual(migrated.teams, ['worship']);
+  assert.deepEqual(migrated.solvedMinistryQuizzes, []);
+  assert.deepEqual(earned(migrated), ['news', 'ministry', 'quiz-complete']);
+  const newAnswer = awardActivity(migrated, { kind: 'ministryQuiz', id: 'worship' });
+  assert.deepEqual(restoreActivityProgress(JSON.parse(JSON.stringify(newAnswer))), newAnswer);
+  assert.deepEqual(earned(restoreActivityProgress({ points: 25, solvedMinistryQuizzes: ['worship'] })), []);
 });
 
-test('legacy rows use confirmation dates and still count when a date is unavailable', () => {
-  const activity = getActivityBadges([registration(1, { createdAt: undefined, checkedAt: null })]);
-  assert.equal(activity.badges[0].earnedAt, at(1));
-  assert.equal(activity.badges[1].earned, true);
-  assert.equal(activity.badges[1].earnedAt, null);
+test('only verified attendance at a real, non-cancelled event unlocks the attendance badge', () => {
+  const confirmed = { status: 'confirmed', attendanceStatus: 'present', event: { lifecycleStatus: 'completed', isDemo: false } };
+  const disqualified = [
+    { ...confirmed, status: 'cancelled' },
+    { ...confirmed, attendanceStatus: 'unmarked' },
+    { ...confirmed, attendanceStatus: 'absent' },
+    { ...confirmed, event: { ...confirmed.event, isDemo: true } },
+    { ...confirmed, event: { ...confirmed.event, lifecycleStatus: 'cancelled' } },
+    { ...confirmed, event: undefined },
+  ];
+  assert.deepEqual(earned(emptyProgress, hasConfirmedAttendance(disqualified)), []);
+  assert.deepEqual(earned(emptyProgress, hasConfirmedAttendance([...disqualified, confirmed])), ['attendance']);
 });

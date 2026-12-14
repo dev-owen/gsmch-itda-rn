@@ -4,7 +4,7 @@
 
 로그인 수단은 서비스의 복귀 경로로 구분합니다. 앱의 인증·계정 경로는 카카오 브라우저 로그인을 지원하며, Apple은 iOS 앱의 네이티브 인증 코드와 ID 토큰으로 접수합니다. 허용된 웹 Origin의 `/admin` 경로는 Google을 사용합니다. OAuth 공급자 콜백에서도 검증된 공급자와 OAuth state의 복귀 경로를 다시 검사합니다.
 
-현재 기본 정책은 Google 로그인 계정을 관리자로 자동 등록하는 것입니다. Google OAuth 검증 후 세션을 발급할 때 `app_users.role`과 `admin_users`에 관리자 등록을 반영합니다. 이미 발급된 Google 세션도 다음 인증 API 접근에서 등록합니다. 지정된 리더는 Google 로그인 후에도 리더 권한을 유지하며 앱 소식 관리 메뉴를 이용합니다. 카카오 세션에는 자동 관리자 권한을 부여하지 않습니다.
+Google 로그인 후 운영자가 DB에서 승인한 활성 계정만 관리 기능을 사용할 수 있습니다. 기본 승인 범위 `content`는 콘텐츠 관리용이며, 회원 정보·출석·통합 승인에는 별도로 `members` 범위가 필요합니다. 지정된 리더(`db/grant-leader.sql`)는 Google 로그인 후 팀 소식 관리 메뉴만 이용합니다. 카카오 세션에는 관리자 권한을 부여하지 않습니다.
 
 ## API별 접근 범위
 
@@ -16,7 +16,7 @@
 | `POST /v1/events/:id/registrations`, `POST /v1/retreats/nehemiah-winter/registrations` | 카카오 또는 Apple 활성 세션과 현재 방침 동의 |
 | `GET /v1/privacy`, `/privacy`, `/account-deletion` | 공개 방침 버전, 처리방침 및 웹 삭제 요청 안내 |
 | `POST /v1/me/privacy-consent` | 카카오 또는 Apple 활성 세션과 현재 버전에 대한 명시적 동의 |
-| `/v1/admin/*` 전체: 주보·이미지 업로드·회원·행사·출석·동기화·계정 통합 승인 | Google로 발급된 활성 세션 및 `app_users.role = 'admin'` |
+| `/v1/admin/*` | Google 활성 세션, 관리자 역할 및 명시적 승인 범위. 회원·출석·통합 승인에는 `members` 필요 |
 | `GET /v1/account/session`, 로그인 수단 연결·해제·계정 통합·탈퇴 | 공급자별 본인 확인을 위한 공통 계정 세션. 민감한 작업은 최근 OAuth 로그인도 검사 |
 | 계정 작업 상태 조회·완료 후 재시도 | 기존 계정 작업의 비밀 작업 토큰. 세션이 폐기된 뒤에도 결과를 확인하기 위한 제한적 인증 |
 
@@ -40,7 +40,8 @@
 | `APPLE_BUNDLE_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | iOS 앱 ID, 팀 ID, Sign in with Apple 키 ID 및 `.p8` 키. 개인 키는 Worker secret으로 저장 |
 | `PRIVACY_OPERATOR_NAME`, `PRIVACY_CONTACT_EMAIL` | 공개 처리방침의 개인정보 처리자 이름 및 실제로 삭제 요청을 받는 이메일 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 관리자 Google OAuth 앱 자격 증명 |
-| `ADMIN_REGISTRATION_MODE` | `automatic`(기본값): Google 관리자 자동 등록. `approval`: 신규 자동 등록 중지 및 수동 승인 |
+| `APPLE_REVOCATION_SECRET` | 기존 Apple 연결을 탈퇴 시 해제하기 위한 독립된 32자 이상의 무작위 암호화 키 |
+| `ANDROID_APP_CERT_SHA256` | Google Play 앱 서명 인증서의 SHA-256 지문. 키 교체 중에는 쉼표로 복수 등록 |
 | `WEB_ORIGIN` | 관리자 웹의 정확한 Origin |
 | `MOBILE_APP_ORIGIN` | 모바일 복귀 scheme, 기본값 `itda://` |
 | `EXTRA_TRUSTED_ORIGINS` | 추가로 허용할 개발·웹 Origin을 쉼표로 나열 |
@@ -63,18 +64,16 @@
 
 Better Auth 인증 테이블 및 `schema.sql` → `event-schema.sql` → `account-schema.sql` 등 기존 마이그레이션을 적용합니다. `account-schema.sql`은 세션에 서버용 `authVersion`, `authProviderId`를 추가합니다. 이전 세션의 빈 공급자 값으로는 사용자·관리자 전용 API를 사용할 수 없으므로 해당 공급자로 다시 로그인해야 합니다.
 
-기본값인 `automatic`에서는 Google 로그인 시 관리자로 자동 등록하므로 별도 승인 명령이 필요하지 않습니다. 기존 일반 계정도 검증된 Google 세션으로 접근하면 관리자 권한을 받습니다.
-
-추후 승인제로 전환하려면 서버의 `ADMIN_REGISTRATION_MODE`를 `approval`로 변경합니다. 이 설정은 신규 자동 등록만 중지하며 기존 자동 등록 관리자의 권한을 회수하지 않습니다. 권한 회수가 필요하면 `approval` 전환 후 해당 계정을 `admin_users`에서 삭제하고 `app_users.role`을 `user`로 바꾸며 `version`을 증가시킵니다. 별도 관리자 승인 UI는 아직 없습니다.
-
-`approval`에서는 Google로 한 번 로그인한 계정을 DB 관리자가 다음 명령으로 승인합니다. 서비스 루트에서 실행합니다.
+기존 자동 등록과 개별 승인을 구별할 수 없는 레코드는 스키마 적용 시 접근이 중지됩니다. 운영자가 명단을 확인하고 승인할 각 계정으로 Google 로그인한 뒤 서비스 루트에서 실행합니다.
 
 ```sh
 cd apps/api
 psql "$DATABASE_URL" -v admin_email='approved@example.com' -f db/grant-admin.sql
 ```
 
-스크립트는 지정 이메일에 연결된 Google 계정이 있고 회원이 활성 상태일 때만 승인합니다. `admin_users`와 `app_users.role`을 한 SQL 문장으로 함께 반영하고 반복 실행해도 기존 권한과 회원 버전이 불필요하게 변하지 않습니다. 반환 결과가 0행이면 이메일·Google 연결·회원 상태를 확인합니다. `approval`에서는 Google 로그인만으로 관리자 권한을 얻지 않습니다.
+`members` 담당자는 같은 명령에 `PGOPTIONS='-c itda.admin_scope=members'`를 지정합니다. 회수는 한 트랜잭션에서 해당 `admin_users` 행을 삭제하고 `app_users.role`을 `user`로 갱신해 회원 버전을 증가시킵니다. 다음 요청부터 기존 세션에도 회수가 적용됩니다.
+
+스크립트는 지정 이메일에 연결된 Google 계정이 있고 회원이 활성 상태일 때만 승인합니다. `admin_users`와 `app_users.role`을 한 SQL 문장으로 함께 반영하고 반복 실행해도 기존 권한과 회원 버전이 불필요하게 변하지 않습니다. 반환 결과가 0행이면 이메일·Google 연결·회원 상태를 확인합니다.
 
 ## 오류와 검증
 

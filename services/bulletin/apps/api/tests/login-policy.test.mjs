@@ -15,6 +15,8 @@ const env = {
   KAKAO_CLIENT_ID: 'test-kakao-client', KAKAO_CLIENT_SECRET: 'test-kakao-secret',
 };
 
+const nativeCallback = env.BETTER_AUTH_URL + '/auth/native-complete?screen=callback&action=login&transport=https&challenge=' + 'ab'.repeat(32);
+
 function rejectsPolicy(input, status, code) {
   assert.throws(() => assertLoginPolicy(input, env), error => {
     assert.ok(error instanceof LoginPolicyError);
@@ -25,8 +27,7 @@ function rejectsPolicy(input, status, code) {
 }
 
 test('trusted native and app-web callbacks belong to Kakao; administrator callbacks belong to Google', () => {
-  for (const callbackURL of ['itda://auth/callback', 'itda:///auth/callback', 'itda://auth/proof',
-    'itda://account/login-methods', '/auth/callback', '/auth/proof', '/account', '/account/login-methods',
+  for (const callbackURL of [nativeCallback, '/auth/callback', '/auth/proof', '/account', '/account/login-methods',
     'https://church.example/auth/callback', 'https://preview.church.example/auth/proof']) {
     assert.equal(classifyLoginCallback(callbackURL, env), 'mobile', callbackURL);
     assert.equal(assertLoginPolicy({ provider: 'kakao', callbackURL }, env), 'mobile');
@@ -38,6 +39,10 @@ test('trusted native and app-web callbacks belong to Kakao; administrator callba
     assert.equal(assertLoginPolicy({ provider: 'google', callbackURL }, env), 'admin');
     rejectsPolicy({ provider: 'kakao', callbackURL }, 403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH');
   }
+});
+
+test('legacy native browser redirects require an app update', () => {
+  rejectsPolicy({ provider: 'kakao', callbackURL: 'itda://auth/callback' }, 400, 'INVALID_LOGIN_CALLBACK');
 });
 
 test('untrusted, ambiguous and missing callbacks cannot select a login client', () => {
@@ -55,16 +60,16 @@ test('secondary OAuth destinations cannot redirect a Google session into the mob
   for (const field of ['errorCallbackURL', 'newUserCallbackURL']) {
     rejectsPolicy({ provider: 'google', callbackURL: 'https://church.example/admin',
       [field]: 'itda://auth/callback' }, 403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH');
-    rejectsPolicy({ provider: 'kakao', callbackURL: 'itda://auth/callback',
+    rejectsPolicy({ provider: 'kakao', callbackURL: nativeCallback,
       [field]: 'https://church.example/admin' }, 403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH');
     rejectsPolicy({ provider: 'google', callbackURL: 'https://church.example/admin',
       [field]: 'https://evil.example/admin' }, 400, 'INVALID_LOGIN_CALLBACK');
   }
   assert.equal(assertLoginPolicy({ provider: 'google', callbackURL: 'https://church.example/admin/users',
     errorCallbackURL: 'https://church.example/admin', newUserCallbackURL: '/admin/retreats' }, env), 'admin');
-  assert.equal(assertLoginPolicy({ provider: 'kakao', callbackURL: 'itda://auth/callback',
-    errorCallbackURL: 'itda://auth/callback', newUserCallbackURL: '/account' }, env), 'mobile');
-  for (const [provider, callbackURL] of [['google', '/admin'], ['kakao', 'itda://auth/callback']]) {
+  assert.equal(assertLoginPolicy({ provider: 'kakao', callbackURL: nativeCallback,
+    errorCallbackURL: nativeCallback, newUserCallbackURL: '/account' }, env), 'mobile');
+  for (const [provider, callbackURL] of [['google', '/admin'], ['kakao', nativeCallback]]) {
     assert.equal(assertLoginPolicy({ provider, callbackURL,
       errorCallbackURL: 'https://api.church.example/api/auth/error' }, env), provider === 'google' ? 'admin' : 'mobile');
     rejectsPolicy({ provider, callbackURL, errorCallbackURL: 'https://api.church.example/api/auth/error?escape=1' },
@@ -75,10 +80,10 @@ test('secondary OAuth destinations cannot redirect a Google session into the mob
 });
 
 test('native-origin hints cannot open a Google flow or override the callback client', () => {
-  assert.equal(assertLoginPolicy({ provider: 'kakao', callbackURL: 'itda://auth/callback', expoOrigin: 'itda://' }, env), 'mobile');
+  assert.equal(assertLoginPolicy({ provider: 'kakao', callbackURL: nativeCallback, expoOrigin: 'itda://' }, env), 'mobile');
   rejectsPolicy({ provider: 'google', callbackURL: 'https://church.example/admin', expoOrigin: 'itda://' },
     403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH');
-  rejectsPolicy({ provider: 'kakao', callbackURL: 'itda://auth/callback', expoOrigin: 'evil://' },
+  rejectsPolicy({ provider: 'kakao', callbackURL: nativeCallback, expoOrigin: 'evil://' },
     403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH');
   for (const provider of ['apple', 'unknown', undefined]) {
     rejectsPolicy({ provider, callbackURL: 'itda://auth/callback' }, 403, 'PLATFORM_LOGIN_PROVIDER_MISMATCH');
@@ -121,9 +126,9 @@ test('verified identity validation checks the provider identity before a direct-
   try {
     const validate = (providerId, body) => runWithRequestState(new WeakMap(), () =>
       auth.options.user.validateUserInfo({ user: {}, source: { method: 'oauth', oauth: { providerId } } }, { body }));
-    const denied = await validate('google', { provider: 'kakao', callbackURL: 'itda://auth/callback' });
+    const denied = await validate('google', { provider: 'kakao', callbackURL: nativeCallback });
     assert.equal(denied.error, 'PLATFORM_LOGIN_PROVIDER_MISMATCH');
-    assert.equal(await validate('kakao', { provider: 'google', callbackURL: 'itda://auth/callback' }), undefined);
+    assert.equal(await validate('kakao', { provider: 'google', callbackURL: nativeCallback }), undefined);
     assert.equal(await validate('google', { callbackURL: 'https://church.example/admin' }), undefined);
     assert.equal((await validate('google', { callbackURL: 'https://church.example/admin',
       newUserCallbackURL: 'itda://auth/callback' })).error, 'PLATFORM_LOGIN_PROVIDER_MISMATCH');

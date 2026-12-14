@@ -1,64 +1,64 @@
-import type { EventItem, Registration } from './types';
+import { getMinistryQuizProgress, isMinistryQuizTeam, ministryQuizBadgeName, type MinistryTeamId } from './ministry-quizzes.ts';
+import type { Registration } from './types';
 
-const badgeDefinitions = [
-  { id: 'first-registration', title: '첫 신청', condition: '실제 행사에 처음으로 신청이 확정되면 받을 수 있어요.', target: 1 },
-  { id: 'first-attendance', title: '첫 만남', condition: '운영자가 첫 행사 출석을 확인하면 받을 수 있어요.', target: 1 },
-  { id: 'three-attendances', title: '다시 만나요', condition: '서로 다른 행사 3개에서 출석이 확인되면 받을 수 있어요.', target: 3 },
-  { id: 'five-attendances', title: '함께한 시간', condition: '서로 다른 행사 5개에서 출석이 확인되면 받을 수 있어요.', target: 5 },
-] as const;
-
-type BadgeDefinition = typeof badgeDefinitions[number];
-export type ActivityBadgeId = BadgeDefinition['id'];
-export type ActivityBadge = BadgeDefinition & {
-  progress: number;
-  earned: boolean;
-  earnedAt: string | null;
+export type Activity = { kind: 'team' | 'ministryQuiz'; id: MinistryTeamId } | { kind: 'news' };
+export type ActivityProgress = {
+  version: 2;
+  teams: MinistryTeamId[];
+  readNews: boolean;
+  solvedMinistryQuizzes: MinistryTeamId[];
+  earnedLegacyQuizBadge: boolean;
 };
 
-type BadgeRegistration = Pick<Registration, 'id' | 'eventId' | 'status' | 'attendanceStatus' | 'createdAt' | 'confirmedAt' | 'checkedAt'> & {
-  event?: Pick<EventItem, 'isDemo' | 'lifecycleStatus'>;
+export const emptyProgress: ActivityProgress = {
+  version: 2, teams: [], readNews: false, solvedMinistryQuizzes: [], earnedLegacyQuizBadge: false,
 };
 
-function date(value?: string | null) {
-  return value && Number.isFinite(Date.parse(value)) ? value : null;
+function teamIds(value: unknown) {
+  return Array.isArray(value)
+    ? [...new Set(value.filter((id): id is MinistryTeamId => typeof id === 'string' && isMinistryQuizTeam(id)))]
+    : [];
 }
 
-function timestamp(value?: string | null) {
-  return value ? Date.parse(value) : Number.POSITIVE_INFINITY;
-}
-
-export function getActivityBadges(registrations: readonly BadgeRegistration[]) {
-  const realRegistrations = registrations.filter(item => item.event && !item.event.isDemo);
-  // Reapplying updates confirmedAt. The original registration date still marks the first completed application.
-  const applicationDate = (item: BadgeRegistration) => date(item.createdAt) ?? date(item.confirmedAt);
-  const firstRegistration = realRegistrations.sort((a, b) => timestamp(applicationDate(a)) - timestamp(applicationDate(b)))[0];
-
-  const attendanceByEvent = new Map<string, string | null>();
-  for (const item of realRegistrations) {
-    if (item.status !== 'confirmed' || item.attendanceStatus !== 'present' || item.event?.lifecycleStatus === 'cancelled') continue;
-    const checkedAt = date(item.checkedAt);
-    const previous = attendanceByEvent.get(item.eventId);
-    if (previous === undefined || timestamp(checkedAt) < timestamp(previous)) attendanceByEvent.set(item.eventId, checkedAt);
+export function restoreActivityProgress(value: unknown): ActivityProgress {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return emptyProgress;
+  const saved = value as Record<string, unknown>;
+  const teams = teamIds(saved.teams);
+  const solved = teamIds(saved.solvedMinistryQuizzes);
+  if (saved.version === 2) {
+    return { version: 2, teams, readNews: saved.readNews === true, solvedMinistryQuizzes: solved,
+      earnedLegacyQuizBadge: saved.earnedLegacyQuizBadge === true };
   }
-  const attendanceDates = [...attendanceByEvent.values()].sort((a, b) => timestamp(a) - timestamp(b));
-
-  const badges: ActivityBadge[] = badgeDefinitions.map(definition => {
-    const { id, target } = definition;
-    const isApplication = id === 'first-registration';
-    const count = isApplication ? Number(!!firstRegistration) : attendanceDates.length;
-    return {
-      ...definition,
-      progress: Math.min(count, target),
-      earned: count >= target,
-      earnedAt: isApplication ? (firstRegistration ? applicationDate(firstRegistration) : null) : attendanceDates[target - 1] ?? null,
-    };
-  });
-
-  const recent = badges.filter(badge => badge.earned).reverse()
-    .sort((a, b) => (b.earnedAt ? Date.parse(b.earnedAt) : 0) - (a.earnedAt ? Date.parse(a.earnedAt) : 0));
-  return { badges, recent, next: badges.find(badge => !badge.earned), firstRegistrationId: firstRegistration?.id };
+  const readNews = [saved.newsDay, saved.churchNewsDay].some(day => typeof day === 'number' && Number.isSafeInteger(day) && day > 0);
+  return { ...emptyProgress, teams, readNews, earnedLegacyQuizBadge: getMinistryQuizProgress(solved).complete };
 }
 
-export function badgeProgressText(badge: ActivityBadge) {
-  return `${badge.id === 'first-registration' ? '행사 신청' : '행사 출석'} ${badge.progress} / ${badge.target}회`;
+export function awardActivity(progress: ActivityProgress, activity: Activity): ActivityProgress {
+  if (activity.kind === 'news') return progress.readNews ? progress : { ...progress, readNews: true };
+  const key = activity.kind === 'team' ? 'teams' : 'solvedMinistryQuizzes';
+  return progress[key].includes(activity.id) ? progress : { ...progress, [key]: [...progress[key], activity.id] };
 }
+
+export function hasConfirmedAttendance(registrations: readonly Registration[]) {
+  return registrations.some(item => item.status === 'confirmed' && item.attendanceStatus === 'present'
+    && item.event && !item.event.isDemo && item.event.lifecycleStatus !== 'cancelled');
+}
+
+export function getActivityBadges(progress: ActivityProgress, attended: boolean) {
+  const visited = progress.teams.length;
+  const quiz = getMinistryQuizProgress(progress.solvedMinistryQuizzes);
+  const explored = visited === quiz.total;
+  const earnedQuizBadge = quiz.complete || progress.earnedLegacyQuizBadge;
+  return [
+    { id: 'attendance', name: '첫 출석', earned: attended, description: '행사 출석이 처음 확인되면 받아요.' },
+    { id: 'news', name: '첫 소식 확인', earned: progress.readNews, description: '앱에서 소식 상세나 교회 공지를 처음 열면 받아요.' },
+    { id: 'ministry', name: '사역 첫걸음', earned: visited > 0, description: '팀 사역 소개를 처음 보면 받아요.' },
+    { id: 'explorer', name: '사역 탐험가', earned: explored,
+      description: explored ? '열 팀의 소개를 모두 봤어요.' : `팀 소개를 모두 보면 받아요. (${visited}/${quiz.total})` },
+    { id: 'first-answer', name: '첫 정답', earned: quiz.correct > 0, description: '팀 사역 단답형 퀴즈를 처음 맞히면 받아요.' },
+    { id: 'quiz-complete', name: ministryQuizBadgeName, earned: earnedQuizBadge,
+      description: earnedQuizBadge ? '열 팀의 퀴즈를 모두 맞혔어요.' : `팀 사역 퀴즈를 모두 맞히면 받아요. (${quiz.correct}/${quiz.total})` },
+  ] as const;
+}
+
+export type ActivityBadgeId = ReturnType<typeof getActivityBadges>[number]['id'];

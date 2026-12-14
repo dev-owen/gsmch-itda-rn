@@ -35,9 +35,15 @@ function claims(token: string) {
   catch { return null; }
 }
 
-const appleEncryptionKey = (env: Bindings) => `itda:apple-revocation:v1:${env.BETTER_AUTH_SECRET}`;
+function appleEncryptionKey(env: Bindings) {
+  if (!env.APPLE_REVOCATION_SECRET || env.APPLE_REVOCATION_SECRET.length < 32 || env.APPLE_REVOCATION_SECRET === env.BETTER_AUTH_SECRET) {
+    throw new Error('A separate Apple revocation encryption key is required');
+  }
+  return env.APPLE_REVOCATION_SECRET;
+}
 
 export async function exchangeAppleCode(env: Bindings, identityToken: string, code: string) {
+  const encryptionKey = appleEncryptionKey(env);
   const identity = claims(identityToken);
   if (!identity?.sub || identity.aud !== env.APPLE_BUNDLE_ID || identity.iss !== 'https://appleid.apple.com') {
     throw new APIError('UNAUTHORIZED', { code: 'INVALID_APPLE_IDENTITY', message: 'Apple 계정 정보를 확인하지 못했습니다.' });
@@ -53,7 +59,7 @@ export async function exchangeAppleCode(env: Bindings, identityToken: string, co
     || exchanged.iss !== identity.iss || typeof body?.refresh_token !== 'string' || !body.refresh_token) {
     throw new APIError('UNAUTHORIZED', { code: 'INVALID_APPLE_CODE', message: 'Apple 인증을 다시 시작해 주세요.' });
   }
-  return symmetricEncrypt({ key: appleEncryptionKey(env), data: body.refresh_token });
+  return 'v2:' + await symmetricEncrypt({ key: encryptionKey, data: body.refresh_token });
 }
 
 export type RevocableAccount = { providerId: string; accountId: string; appleRevocationToken: string | null };
@@ -63,7 +69,10 @@ export async function revokeAccountProviders(env: Bindings, accounts: RevocableA
   for (const account of accounts) {
     if (account.providerId === 'apple') {
       if (!account.appleRevocationToken) { appleManualRevocation = true; continue; }
-      const token = await symmetricDecrypt({ key: appleEncryptionKey(env), data: account.appleRevocationToken });
+      const stored = account.appleRevocationToken;
+      const token = stored.startsWith('v2:')
+        ? await symmetricDecrypt({ key: appleEncryptionKey(env), data: stored.slice(3) })
+        : await symmetricDecrypt({ key: `itda:apple-revocation:v1:${env.BETTER_AUTH_SECRET}`, data: stored });
       const response = await appleRequest('revoke', env, { token, token_type_hint: 'refresh_token' });
       if (!response.ok) throw new Error('Apple revocation failed');
     }

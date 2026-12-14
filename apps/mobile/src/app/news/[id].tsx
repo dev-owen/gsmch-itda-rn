@@ -24,7 +24,7 @@ export default function NewsDetailScreen() {
       {period && <DetailRow label="기간" value={period} />}
       <DetailRow label="문의" value={news.contact} />
     </Card>
-    {applicationUrl && /^https?:\/\//i.test(applicationUrl) && <Button label="신청 링크 열기 ↗" busy={action.busy}
+    {applicationUrl && /^https?:\/\//i.test(applicationUrl) && <Button label="신청 링크 열기" busy={action.busy}
       onPress={() => void action.run(() => Linking.openURL(applicationUrl))} />}
     {action.error && <Notice danger>{action.error}</Notice>}
   </Screen>;

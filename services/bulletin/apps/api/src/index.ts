@@ -1,3 +1,4 @@
+import { ANDROID_APP_PACKAGE, finishNativeLogin, exchangeNativeLogin, nativeLoginReturnPage } from './native-login.js';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
@@ -7,6 +8,7 @@ import { authOrigins, createAuth } from './auth.js';
 import { isAccountOriginAllowed } from './account-security.js';
 import { eventRoutes } from './events.js';
 import { accountRoutes } from './account-routes.js';
+import { ministryRoutes } from './ministry.js';
 import { retreatRoutes } from './retreats.js';
 import { syncRoutes } from './event-sync-routes.js';
 import { scheduledBulletinSync, syncAdminRoutes } from './event-sync.js';
@@ -17,6 +19,7 @@ import { readImage } from './media.js';
 import { automaticContentTranslation } from './content-translation.js';
 import { publicResponseCache } from './public-cache.js';
 import { privacyPages } from './privacy.js';
+import { instrumentWorker, reportBulletinSync, reportWorkerException, reportWorkerRequest, workerSentryEnabled } from './sentry.js';
 import type { AppEnv, Bindings } from './types.js';
 import { bulletinInput, dateSchema, siteInfoInput, worshipItemsComplete } from './validation.js';
 
@@ -36,12 +39,15 @@ app.use('*', async (c, next) => {
   c.header('X-Request-Id', requestId);
   // Use only known route groups. Paths and query strings can contain identifiers and OAuth codes.
   const route = path.startsWith('/api/auth/') ? 'auth'
-    : /^\/v1\/(account|account-merges|admin|bulletins|events|health|me|media|news|retreats|site-info|sync)(?:\/|$)/.exec(path)?.[1] ?? 'other';
-  console.info('itda_api_request', { requestId, route, method: c.req.method, status: c.res.status,
-    durationMs: Math.round(performance.now() - startedAt) });
+    : /^\/v1\/(account|account-merges|admin|bulletins|events|health|me|media|ministries|news|retreats|site-info|sync)(?:\/|$)/.exec(path)?.[1] ?? 'other';
+  const fields = { requestId, route, method: c.req.method, status: c.res.status,
+    durationMs: Math.round(performance.now() - startedAt) };
+  console.info('itda_api_request', fields);
+  reportWorkerRequest(c.env, fields);
 });
 
-app.use('/api/auth/*', (c, next) => cors({ origin: authOrigins(c.env).filter((value) => /^https?:\/\//.test(value)), credentials: true })(c, next));
+app.use('/api/auth/*', (c, next) => cors({ origin: authOrigins(c.env).filter((value) => /^https?:\/\//.test(value)), credentials: true,
+  exposeHeaders: ['X-Request-Id'], })(c, next));
 app.use('/v1/*', (c, next) => cors({ origin: authOrigins(c.env).filter((value) => /^https?:\/\//.test(value)), credentials: true,
   allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Account-Operation-Token', 'expo-origin'],
   exposeHeaders: ['X-Request-Id'],
@@ -62,6 +68,33 @@ app.use('/v1/*', automaticContentTranslation());
 app.use('/v1/*', publicResponseCache());
 app.route('/', privacyPages);
 
+app.get('/.well-known/assetlinks.json', c => {
+  const fingerprints = (c.env.ANDROID_APP_CERT_SHA256 || '').split(',').map(s => s.trim().toUpperCase())
+    .filter(s => /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(s));
+  return c.json(fingerprints.length ? [{ relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: ANDROID_APP_PACKAGE, sha256_cert_fingerprints: fingerprints } }] : []);
+});
+app.get('/.well-known/apple-app-site-association', c => {
+  const appIds = c.env.APPLE_TEAM_ID && c.env.APPLE_BUNDLE_ID
+    ? [c.env.APPLE_TEAM_ID + '.' + c.env.APPLE_BUNDLE_ID] : [];
+  return c.json({
+    applinks: { details: appIds.length ? [{ appIDs: appIds, components: [{ '/': '/auth/callback' }, { '/': '/auth/proof' }] }] : [] },
+    webcredentials: { apps: appIds },
+  });
+});
+
+app.get('/auth/callback', c => nativeLoginReturnPage(c.req.raw, c.env.BETTER_AUTH_URL, 'callback'));
+app.get('/auth/proof', c => nativeLoginReturnPage(c.req.raw, c.env.BETTER_AUTH_URL, 'proof'));
+
+// Immutable public files are served before database and application-route middleware.
+app.get('/v1/media/:key', async (c) => {
+  const key = c.req.param('key');
+  if (!/^[a-f0-9-]{36}\.(jpg|png|webp)$/.test(key)) return fail('NOT_FOUND', '이미지를 찾을 수 없습니다.', 404);
+  const object = await c.env.MEDIA.get(key);
+  if (!object) return fail('NOT_FOUND', '이미지를 찾을 수 없습니다.', 404);
+  return new Response(object.body, { headers: { 'Content-Type': object.httpMetadata?.contentType || 'application/octet-stream', 'Cache-Control': 'public, max-age=31536000, immutable' } });
+});
+
 app.use('*', async (c, next) => {
   const connectionString = c.env.HYPERDRIVE?.connectionString || c.env.DATABASE_URL;
   if (!connectionString) return fail('CONFIG_ERROR', '데이터베이스 연결이 설정되지 않았습니다.', 503);
@@ -70,12 +103,15 @@ app.use('*', async (c, next) => {
   try { await next(); } finally { await pool.end(); }
 });
 
-app.all('/api/auth/*', (c) => {
+app.post('/api/auth/native-exchange', c => exchangeNativeLogin(c.req.raw, c.env, c.get('pool')));
+
+app.all('/api/auth/*', async (c) => {
   const path = new URL(c.req.url).pathname.replace(/\/+$/, '');
   if (['/api/auth/link-social', '/api/auth/unlink-account', '/api/auth/delete-user'].includes(path)) {
     return fail('ACCOUNT_OPERATION_REQUIRED', '계정 설정에서 본인 확인 후 진행해 주세요.', 403);
   }
-  return createAuth(c.env, c.get('pool')).handler(c.req.raw);
+  const response = await createAuth(c.env, c.get('pool')).handler(c.req.raw);
+  return finishNativeLogin(response, path, c.env, c.get('pool'));
 });
 
 // News editing and the role lookup use their own Google session and role guard.
@@ -85,6 +121,7 @@ app.route('/v1', newsRoutes);
 app.use('/v1/admin/*', async (c, next) => {
   const member = await requireAdmin(c);
   c.set('adminUserId', member.userId);
+  c.set('canManageMembers', member.adminScope === 'members');
   c.header('Cache-Control', 'no-store');
   await next();
 });
@@ -92,6 +129,7 @@ app.use('/v1/admin/*', async (c, next) => {
 app.route('/v1', eventRoutes);
 app.route('/v1', accountRoutes);
 app.route('/v1', retreatRoutes);
+app.route('/v1', ministryRoutes);
 app.route('/v1', syncRoutes);
 app.route('/v1', syncAdminRoutes);
 
@@ -138,7 +176,7 @@ app.get('/v1/bulletins/:date', async (c) => {
   return c.json({ bulletin, siteInfo, calendarEvents }, 200, noStore);
 });
 
-app.get('/v1/admin/me', (c) => c.json({ userId: c.get('adminUserId') }, 200, noStore));
+app.get('/v1/admin/me', (c) => c.json({ userId: c.get('adminUserId'), canManageMembers: c.get('canManageMembers') }, 200, noStore));
 
 app.get('/v1/admin/bulletins', async (c) => {
   const result = await c.get('pool').query<{ id: string; service_date: string; theme: string; status: string }>(
@@ -243,14 +281,6 @@ app.post('/v1/admin/media', async (c) => {
   return c.json({ id, url: `${c.env.PUBLIC_MEDIA_BASE_URL.replace(/\/$/, '')}/${objectKey}` }, 201, noStore);
 });
 
-app.get('/v1/media/:key', async (c) => {
-  const key = c.req.param('key');
-  if (!/^[a-f0-9-]{36}\.(jpg|png|webp)$/.test(key)) return fail('NOT_FOUND', '이미지를 찾을 수 없습니다.', 404);
-  const object = await c.env.MEDIA.get(key);
-  if (!object) return fail('NOT_FOUND', '이미지를 찾을 수 없습니다.', 404);
-  return new Response(object.body, { headers: { 'Content-Type': object.httpMetadata?.contentType || 'application/octet-stream', 'Cache-Control': 'public, max-age=31536000, immutable' } });
-});
-
 class InputError extends Error {}
 app.onError((error, c) => {
   if (error instanceof HTTPException) return error.getResponse();
@@ -260,14 +290,32 @@ app.onError((error, c) => {
   if (pgError.code === '23505') return fail('DUPLICATE_DATE', '이미 해당 날짜의 주보가 있습니다.', 409);
   if (pgError.code === '22P02') return fail('INVALID_ID', '요청한 항목을 찾을 수 없습니다.', 404);
   // PostgreSQL details may contain full application rows, including prayer/contact data.
-  console.error('api_request_failed', { requestId: c.get('requestId'), name: error.name, code: pgError.code || 'UNKNOWN' });
+  const requestId = c.get('requestId');
+  console.error('api_request_failed', { requestId, name: error.name, code: pgError.code || 'UNKNOWN' });
+  if (requestId && workerSentryEnabled(c.env)) reportWorkerException(error, requestId);
   return fail('SERVER_ERROR', '요청을 처리하지 못했습니다.', 500);
 });
 
 export { app };
-export default {
+const worker = {
   fetch: app.fetch,
-  scheduled(_controller: ScheduledController, env: Bindings, ctx: ExecutionContext) {
-    ctx.waitUntil(scheduledBulletinSync(env));
+  async scheduled(_controller: ScheduledController, env: Bindings, _ctx: ExecutionContext) {
+    try {
+      await scheduledBulletinSync(env);
+      if (workerSentryEnabled(env)) reportBulletinSync('completed');
+    } catch (error) {
+      if (workerSentryEnabled(env)) reportBulletinSync('failed');
+      throw error;
+    }
   },
-};
+} satisfies ExportedHandler<Bindings>;
+const sentryWorker = instrumentWorker({ ...worker });
+
+export default {
+  fetch(request, env, ctx) {
+    return (workerSentryEnabled(env) ? sentryWorker : worker).fetch(request, env, ctx);
+  },
+  scheduled(controller, env, ctx) {
+    return workerSentryEnabled(env) ? sentryWorker.scheduled(controller, env, ctx) : ctx.waitUntil(worker.scheduled(controller, env, ctx));
+  },
+} satisfies ExportedHandler<Bindings>;

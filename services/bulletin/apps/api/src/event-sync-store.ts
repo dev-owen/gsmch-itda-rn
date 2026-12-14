@@ -84,6 +84,8 @@ export async function applyBulletinSnapshot(pool: Pool, rawSnapshot: SourceSnaps
           source.reviewRequired ? 'SOURCE_REVIEW_REQUIRED' : null])).rows[0];
         count.created++;
         if (source.reviewRequired) count.pending++;
+      } else if (current.deleted_at) {
+        count.unchanged++;
       } else {
         const collision = !source.reviewRequired && !!source.fields.startsAt && (await client.query('SELECT 1 FROM events WHERE source_system=$1 AND source_identity_key=$2 AND id<>$3',
           [snapshot.sourceSystem, source.identityKey, current.id])).rowCount! > 0;
@@ -126,8 +128,8 @@ export async function applyBulletinSnapshot(pool: Pool, rawSnapshot: SourceSnaps
     await client.query(`UPDATE events SET source_missing=true,source_synced_at=now(),
       version=version+CASE WHEN source_missing THEN 0 ELSE 1 END,
       updated_at=CASE WHEN source_missing THEN updated_at ELSE now() END
-      WHERE source_system=$1 AND NOT (id=ANY($2::uuid[]))`, [snapshot.sourceSystem, [...seenEvents]]);
-    count.missing = Number((await client.query<{ count: string }>('SELECT count(*) FROM events WHERE source_system=$1 AND source_missing', [snapshot.sourceSystem])).rows[0].count);
+      WHERE source_system=$1 AND deleted_at IS NULL AND NOT (id=ANY($2::uuid[]))`, [snapshot.sourceSystem, [...seenEvents]]);
+    count.missing = Number((await client.query<{ count: string }>('SELECT count(*) FROM events WHERE source_system=$1 AND deleted_at IS NULL AND source_missing', [snapshot.sourceSystem])).rows[0].count);
     return insertRun(client, { status: 'success', trigger, startedAt, finishedAt: new Date().toISOString(), ...count, errorCode: null }, snapshot);
   });
 }
@@ -151,7 +153,7 @@ export async function changeSourceSyncMode(pool: Pool, actor: Actor, id: string,
     if (admin.role !== 'admin') throw new EventError(403, 'FORBIDDEN', '관리자 권한이 필요합니다.');
     await client.query('SELECT pg_advisory_xact_lock($1)', [SYNC_LOCK]);
     const current = (await client.query<EventRow>('SELECT * FROM events WHERE id=$1 FOR UPDATE', [id])).rows[0];
-    if (!current) throw new EventError(404, 'NOT_FOUND', '행사를 찾을 수 없습니다.');
+    if (!current || current.deleted_at) throw new EventError(404, 'NOT_FOUND', '행사를 찾을 수 없습니다.');
     if (current.version !== expectedVersion) throw new EventError(409, 'EVENT_CHANGED', '최신 행사와 원문 변경을 다시 확인해 주세요.');
     if (!current.source_system || !current.source_snapshot) throw new EventError(409, 'SOURCE_NOT_CONNECTED', '연결된 주보 원문이 없습니다.');
     if (mode === 'manual') {

@@ -3,7 +3,6 @@ import { X } from 'lucide-react';
 import './itda-admin.css';
 
 export const GENDER_LABELS = { male: '남성', female: '여성', other: '기타' } as const;
-export const DEPARTURE_LABELS = { main: '본대', late: '후발대', car: '자차', other: '기타' } as const;
 export const ATTENDANCE_LABELS = { unmarked: '미확인', present: '출석', absent: '결석' } as const;
 
 export function formatAdminDate(value: string | null, withTime = false) {
@@ -38,7 +37,11 @@ export function AdminDialog({ title, onClose, children }: { title: string; onClo
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     element.showModal();
-    const cancel = (event: Event) => { event.preventDefault(); close.current(); };
+    const cancel = (event: Event) => {
+      if (event.target !== element) return;
+      event.preventDefault();
+      close.current();
+    };
     element.addEventListener('cancel', cancel);
     return () => {
       element.removeEventListener('cancel', cancel);

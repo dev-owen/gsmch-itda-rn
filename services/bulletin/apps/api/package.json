@@ -12,16 +12,17 @@
     "test:compile": "tsc --noEmit false --outDir .test-dist"
   },
   "dependencies": {
-    "@better-auth/expo": "1.7.12",
-    "better-auth": "1.7.12",
-    "hono": "^4.0.0",
+    "@better-auth/expo": "1.7.30",
+    "@sentry/cloudflare": "^11.23.0",
+    "better-auth": "1.7.30",
+    "hono": "4.13.24",
     "pg": "^8.16.3",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261024.1",
     "@types/pg": "^8.15.0",
-    "auth": "^1.7.12",
+    "auth": "1.7.30",
     "typescript": "^5.9.0",
     "wrangler": "^4.0.0"
   }

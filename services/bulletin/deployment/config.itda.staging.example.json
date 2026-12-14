@@ -1,0 +1,7 @@
+{
+  "publicOrigin": "https://itda-api-staging.gsmch-youth-dev.workers.dev",
+  "neonProjectId": "REPLACE_WITH_STAGING_NEON_PROJECT_ID",
+  "hyperdriveId": "REPLACE_WITH_STAGING_HYPERDRIVE_ID",
+  "mediaBucket": "itda-staging-media",
+  "bulletinSourceOrigin": "https://gsmch-youth-bulletin.gsmch-youth-dev.workers.dev"
+}

@@ -46,7 +46,7 @@ async function fixture(run) {
       await pool.query('INSERT INTO "account" (id,"userId","providerId","accountId") VALUES ($1,$2,$3,$4)', [`account-${id}`, id, provider, `subject-${id}`]);
       await pool.query(`INSERT INTO "session" (id,"userId",token,"expiresAt","authVersion","authProviderId")
         VALUES ($1,$2,$1,now()+interval '1 hour',1,$3)`, [`session-${id}`, id, provider]);
-      if (fields.role === 'admin') await pool.query('INSERT INTO admin_users (user_id) VALUES ($1)', [id]);
+      if (fields.role === 'admin') await pool.query("INSERT INTO admin_users (user_id,access_scope) VALUES ($1,'members')", [id]);
       return { userId: id, sessionId: `session-${id}`, authVersion: 1, role: fields.role ?? 'user', name: id,
         isMemberVerified: fields.isMemberVerified ?? false, memberVerificationRevokedAt: fields.revokedAt ?? null,
         status: 'active', mergedIntoUserId: null, version: 2, sessionCreatedAt: new Date().toISOString() };

@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { transaction } from './db.js';
-import { ensureActiveMember, EventError, iso, lockMembers, memberView, versionInput, type Actor, type MemberRow } from './event-domain.js';
+import { checkAdminGrant, ensureActiveMember, EventError, iso, lockMembers, memberView, versionInput, type Actor, type MemberRow } from './event-domain.js';
 import { profilePatchInput } from './retreat-validation.js';
 
 export type AdminMemberRow = MemberRow & {
@@ -38,7 +38,7 @@ export async function updateAdminMemberProfile(pool: Pool, actor: Actor, id: str
   return transaction(pool, async (client) => {
     const users = await lockMembers(client, [actor.userId, id]);
     const admin = ensureActiveMember(users.find(row => row.user_id === actor.userId), actor);
-    if (admin.role !== 'admin') throw new EventError(403, 'FORBIDDEN', '관리자 권한이 필요합니다.');
+    await checkAdminGrant(client, admin, true);
     const target = users.find(row => row.user_id === id);
     if (!target || target.status !== 'active') throw new EventError(404, 'NOT_FOUND', '사용자를 찾을 수 없습니다.');
     if (target.version !== expectedVersion) throw new EventError(409, 'USER_CHANGED', '변경된 사용자 정보를 확인해 주세요.');

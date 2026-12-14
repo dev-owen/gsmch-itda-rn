@@ -1,6 +1,6 @@
 # 잇다 — 선한목자 젊은이교회 행사 앱
 
-공개 일정은 로그인 없이 보고, 카카오 또는 iOS Apple 로그인 후 신청과 취소를 할 수 있는 React Native 앱입니다. 웹 관리자 대시보드는 Google 로그인을 사용합니다. 성도 인증이 필요한 행사와 관리자 기능을 구분합니다. 기존 모바일 주보의 Hono/PostgreSQL 서버를 확장했습니다.
+공개 소식과 팀 사역을 둘러보고 연결된 외부 신청 링크를 열 수 있는 React Native 앱입니다. 계정 관리는 카카오 또는 iOS Apple 로그인을 사용합니다. 웹 관리자 대시보드는 Google 로그인을 사용합니다. 성도 인증이 필요한 행사와 관리자 기능을 구분합니다. 기존 모바일 주보의 Hono/PostgreSQL 서버를 확장했습니다.
 
 - `apps/mobile`: Expo SDK 58, React Native, Expo Router
 - `services/bulletin`: 기존 주보 서버·웹과 잇다의 행사/계정 기능 확장
@@ -29,7 +29,7 @@ npm start
 
 웹 미리보기는 `npm run web`으로 열 수 있습니다. 실제 휴대폰에서는 API 주소를 개발 컴퓨터의 LAN 주소로 지정합니다. 계정 연결·통합은 네이티브 앱용으로 구현했습니다.
 
-`services/bulletin`에서 `npm run sync:itda` 또는 `npm run preview:bulletin`을 실행하면 주간 작업과 같은 규칙으로 현재 공개 주보의 행사를 로컬 DB로 가져옵니다. 새 행사에서 신청 기능은 꺼져 있으며, 관리자 수정 내용과 기존 신청·출석은 보존합니다. 운영 DB에는 이 로컬 명령을 실행할 수 없습니다.
+`services/bulletin`에서 `npm run sync:itda` 또는 `npm run preview:bulletin`을 실행하면 주간 작업과 같은 규칙으로 현재 공개 주보의 행사를 로컬 DB로 가져옵니다. 관리자 수정 내용과 기존 신청·출석 기록은 보존합니다. 운영 DB에는 이 로컬 명령을 실행할 수 없습니다.
 
 ## 로그인 설정
 
@@ -43,11 +43,11 @@ TestFlight 및 전용 Cloudflare Worker·Neon Free 배포 순서는 [잇다 무�
 - 서버 OAuth 리다이렉트: `{BETTER_AUTH_URL}/api/auth/callback/google`, `/kakao`
 - 앱 복귀 scheme: `itda://`; 개발 빌드가 필요합니다. Expo Go는 배포용 OAuth 검증 대상이 아닙니다.
 - 허용 웹 주소는 `WEB_ORIGIN`과 `EXTRA_TRUSTED_ORIGINS`, 앱 주소는 `MOBILE_APP_ORIGIN`에 설정합니다.
-- 현재 관리자 등록은 `ADMIN_REGISTRATION_MODE=automatic`이 기본값입니다. Google 로그인 후 첫 인증 API 접근에서 `admin_users`와 `app_users.role`을 자동 등록합니다. 추후 `approval`로 바꾸면 신규 자동 등록을 중지하고 `services/bulletin/apps/api/db/grant-admin.sql`로 수동 승인할 수 있습니다. 기존 관리자 권한은 별도로 회수해야 합니다.
+- Google 로그인 후 운영자가 DB에서 승인한 활성 계정만 관리 기능을 사용할 수 있습니다. 기본 승인 범위 `content`는 콘텐츠 관리용이며, 회원 정보·출석·통합 승인에는 별도로 `members` 범위가 필요합니다.
 
-Google 로그인은 현재 관리자 자동 등록에 사용합니다. 성도 인증은 별도의 관리자 확인으로 반영합니다. 이메일이 같아도 계정을 자동 통합하지 않습니다.
+성도 인증은 별도의 관리자 확인으로 반영합니다. 이메일이 같아도 계정을 자동 통합하지 않습니다.
 
-모바일 앱의 로그인·탈퇴 본인 확인은 카카오와 iOS Apple을 지원합니다. 신청·본인 정보 API는 앱 로그인 세션과 현재 개인정보 수집·이용 동의, `/v1/admin/*`는 Google 세션과 DB 관리자 권한을 요구합니다. 개인정보 처리방침과 웹 계정 삭제 요청 페이지에 표시할 담당자와 이메일은 `PRIVACY_OPERATOR_NAME`과 `PRIVACY_CONTACT_EMAIL`로 지정합니다. [API 인증 정책과 설정](services/bulletin/docs/api-authentication.md)에 공개 범위·오류·마이그레이션 절차를 정리했습니다.
+모바일 앱의 로그인·탈퇴 본인 확인은 카카오와 iOS Apple을 지원합니다. 기존 신청 기록과 본인 정보 API는 앱 로그인 세션과 현재 개인정보 수집·이용 동의, `/v1/admin/*`는 Google 세션과 DB 관리자 권한을 요구합니다. 개인정보 처리방침과 웹 계정 삭제 요청 페이지에 표시할 담당자와 이메일은 `PRIVACY_OPERATOR_NAME`과 `PRIVACY_CONTACT_EMAIL`로 지정합니다. [API 인증 정책과 설정](services/bulletin/docs/api-authentication.md)에 공개 범위·오류·마이그레이션 절차를 정리했습니다.
 
 ## 계정 연결과 통합
 
@@ -57,13 +57,11 @@ Google 로그인은 현재 관리자 자동 등록에 사용합니다. 성도 �
 
 ## 관리자 웹
 
-`services/bulletin`에서 `npm run dev:itda`와 `npm run dev:web`을 각각 실행한 뒤 `http://localhost:5173/admin`에 접속합니다. Google 계정으로 로그인하면 관리자로 자동 등록되어 동계수련회 접수 현황·검색·출석·신청 취소·CSV 다운로드와 회원 기본 정보·성도 인증·신청 내역을 관리합니다. 리더는 앱 홈에 공개할 팀 소식을 작성하고 본인이 작성한 소식을 수정하거나 삭제할 수 있습니다. 기존 주보 관리도 같은 메뉴에서 이용합니다. [관리자 웹 안내](services/bulletin/docs/itda-admin.md)
+`services/bulletin`에서 `npm run dev:itda`와 `npm run dev:web`을 각각 실행한 뒤 `http://localhost:5173/admin`에 접속합니다. Google 관리자로 로그인하면 **소식 관리**에서 등록된 소식을 검색하고 제목·본문·일정·외부 링크와 공개 상태를 수정할 수 있습니다. 리더는 앱 홈에 공개할 팀 소식을 작성하고 본인이 작성한 소식을 수정하거나 삭제할 수 있습니다. 회원과 주보 관리 메뉴도 이용할 수 있습니다. [관리자 웹 안내](services/bulletin/docs/itda-admin.md)
 
 ## 느동수 체험
 
-하단의 ‘동수’ 탭에서 가상의 느헤미야 동계수련회 안내와 신청서를 엽니다. 이름·또래·성별·연락처 중 계정에 저장된 값은 자동 입력되고 잠깁니다. 출발 방식·시각과 기도제목은 해당 신청에 저장합니다. 비로그인 상태에서도 작성·검토할 수 있고, 최종 접수에는 로그인이 필요합니다.
-
-`npm run setup:itda`는 로컬 DB에 가상 수련회와 `[테스트]` 일정 3개를 추가합니다. 잇다 신청·취소 체험 일정은 신청 상태를 확인하는 데 쓰고, 주중 모임 안내와 주말 섬김 모집은 행사 목록·상세·분류를 확인하는 데 씁니다. `npm run dev:itda`로 로컬 API를 시작하면 `http://localhost:8787/v1/events`에서 조회할 수 있습니다. [느동수 데모 안내](services/bulletin/docs/itda-nehemiah-demo.md)
+하단의 ‘동수’ 탭에서 느헤미야 동계수련회 안내와 연결된 외부 링크를 볼 수 있습니다. `npm run setup:itda`는 로컬 DB에 가상 수련회와 테스트 일정을 등록합니다. `npm run dev:itda`로 로컬 API를 시작하면 `http://localhost:8787/v1/events`에서 조회할 수 있습니다.
 
 ## 검증
 
@@ -82,7 +80,7 @@ npx tsc --noEmit
 npx expo export --platform all
 ```
 
-운영 반영 전 DB 백업 후 Better Auth 마이그레이션과 `schema.sql` → `event-schema.sql` → `account-schema.sql` → `event-sync-schema.sql` → `retreat-schema.sql` → `team-news-schema.sql`을 순서대로 적용합니다. 기존 DB에도 동의 기록과 Apple 연결 해제 토큰을 위한 `event-schema.sql` 및 `account-schema.sql`의 변경을 적용합니다. `retreat-demo.sql`은 로컬 체험용 데이터입니다. 실제 OAuth 공급자 설정, iOS/Android 개발 빌드와 실기기 검증은 별도로 필요합니다.
+운영 반영 전 DB 백업 후 Better Auth 마이그레이션과 `schema.sql` → `event-schema.sql` → `event-bulletin-import-schema.sql` → `account-schema.sql` → `event-sync-schema.sql` → `retreat-schema.sql` → `team-news-schema.sql`을 순서대로 적용합니다. 기존 DB에도 동의 기록과 Apple 연결 해제 토큰을 위한 `event-schema.sql` 및 `account-schema.sql`의 변경을 적용합니다. `retreat-demo.sql`은 로컬 체험용 데이터입니다. 실제 OAuth 공급자 설정, iOS/Android 개발 빌드와 실기기 검증은 별도로 필요합니다.
 
 현재 검증 결과(2026-11-13): 서버 154개 테스트 통과(실제 PostgreSQL 통합 검사 포함, 생략 0), 모바일 입력 계약·계정 전환 테스트 6개 통과, 타입 검사·Lint·iOS/Android/웹 번들 생성 통과. 카카오·Google 실계정 로그인과 실기기 테스트는 공급자 설정 후 확인합니다.
 

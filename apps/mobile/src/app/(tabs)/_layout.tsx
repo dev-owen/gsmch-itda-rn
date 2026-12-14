@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router';
 import { View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppIcon } from '@/components/app-icon';
 import { FlaticonTabIcon } from '@/components/flaticon-tab-icon';
 import { symbolFont } from '@/theme/typography';
 import { layout, palette } from '@/theme/tokens';
@@ -23,11 +24,11 @@ export default function MainTabs() {
   }}>
     <Tabs.Screen name="events" options={{ title: '소식', tabBarAccessibilityLabel: '교회 소식과 행사', tabBarIcon: ({ color, focused }) => <TabIcon name="newspaper" color={color} focused={focused} /> }} />
     <Tabs.Screen name="dongsu" options={{ title: '동수', tabBarLabel: '동수', tabBarIcon: ({ color, focused }) => <TabIcon name="camping" color={color} focused={focused} /> }} />
-    <Tabs.Screen name="registrations" options={{ title: '내 신청', tabBarIcon: ({ color, focused }) => <TabIcon name="calendar-check" color={color} focused={focused} /> }} />
+    <Tabs.Screen name="ministry" options={{ title: '팀 사역', tabBarIcon: ({ color, focused }) => <TabIcon name="group" color={color} focused={focused} /> }} />
     <Tabs.Screen name="account" options={{ title: '내 계정', tabBarIcon: ({ color, focused }) => <TabIcon name="user" color={color} focused={focused} /> }} />
   </Tabs>;
 }
 
-function TabIcon({ name, color, focused }: { name: Parameters<typeof FlaticonTabIcon>[0]['name']; color: Parameters<typeof FlaticonTabIcon>[0]['color']; focused: boolean }) {
-  return <View style={{ width: 47, height: 31, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: focused ? palette.sage : 'transparent' }}><FlaticonTabIcon name={name} color={focused ? palette.forestDark : color} size={21} /></View>;
+function TabIcon({ name, color, focused }: { name: Parameters<typeof FlaticonTabIcon>[0]['name'] | 'group'; color: Parameters<typeof FlaticonTabIcon>[0]['color']; focused: boolean }) {
+  return <View style={{ width: 47, height: 31, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: focused ? palette.sage : 'transparent' }}>{name === 'group' ? <AppIcon name={name} color={focused ? palette.forestDark : color} size={21} /> : <FlaticonTabIcon name={name} color={focused ? palette.forestDark : color} size={21} />}</View>;
 }

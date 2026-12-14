@@ -1,5 +1,5 @@
 export const palette = {
-  background: '#F8FBF5',
+  background: '#FBFCFA',
   surface: '#FFFFFF',
   ink: '#172720',
   forest: '#286236',
@@ -25,6 +25,13 @@ export const palette = {
   dangerLight: '#F9EDE8',
   white: '#FFFFFF',
   kakao: '#FEE500',
+  shadow: '#0F2418',
 } as const;
 
-export const layout = { maxWidth: 640, gutter: 20, radius: 22 } as const;
+export const layout = { maxWidth: 640, gutter: 20, radius: 20 } as const;
+
+/** Soft floating elevation used by cards, rails and sticky action bars (Meetup-style). */
+export const elevation = {
+  card: { shadowColor: '#0F2418', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 2 },
+  floating: { shadowColor: '#0F2418', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.12, shadowRadius: 22, elevation: 8 },
+} as const;

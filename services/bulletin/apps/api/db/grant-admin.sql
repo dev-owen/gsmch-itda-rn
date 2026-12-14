@@ -17,9 +17,9 @@ WITH approved AS (
   WHERE app_users.status = 'active'
   RETURNING user_id
 ), grants AS (
-  INSERT INTO admin_users (user_id)
-  SELECT user_id FROM members WHERE true
-  ON CONFLICT (user_id) DO NOTHING
+  INSERT INTO admin_users (user_id,access_scope)
+  SELECT user_id,COALESCE(NULLIF(current_setting('itda.admin_scope',true),''),'content') FROM members WHERE true
+  ON CONFLICT (user_id) DO UPDATE SET access_scope=EXCLUDED.access_scope,granted_at=now()
   RETURNING user_id
 )
 SELECT user_id, 'admin' AS role FROM members;

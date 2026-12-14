@@ -24,3 +24,8 @@ backups/
 
 # Separate app worker build output
 dist-itda/
+
+deployment/config.itda.staging.local.json
+deployment/neon.itda.staging.connection.local
+deployment/secrets.itda.staging.local.json
+apps/api/wrangler.itda-staging.jsonc

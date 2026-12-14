@@ -28,7 +28,10 @@ export interface AppUser {
   peerGroup?: string | null;
   gender?: Gender | null;
   phoneNumber?: string | null;
+  cellName?: string | null;
+  teamName?: string | null;
   signupCompleted?: boolean;
+  memberInformationConsented?: boolean;
 }
 
 export interface EventItem {
@@ -36,6 +39,9 @@ export interface EventItem {
   title: string;
   category: string;
   description: string;
+  hashtags?: string[];
+  externalLinks?: { label: string; url: string }[];
+  photoPath?: string;
   memberDetails?: string;
   location: string;
   target: string;
@@ -98,7 +104,7 @@ export interface RetreatAnswers {
   peerGroup: string; gender: Gender; phoneNumber: string;
   departureOption: DepartureOption; departureNote: string | null; prayerRequest: string | null;
 }
-export interface RetreatRegistrationInput extends RetreatAnswers {
+export interface RetreatRegistrationInput extends Omit<RetreatAnswers, 'prayerRequest'> {
   participantName: string; expectedEventVersion: number; expectedRegistrationVersion: number;
 }
 export interface RetreatRegistration extends Registration {
@@ -109,6 +115,9 @@ export interface RetreatAnnouncement {
   slogan: string;
   meaning: string;
   scriptureReference: string;
+  location?: { name: string; address: string; mapUrl: string };
+  contact?: { name: string; phoneNumber: string };
+  schedule?: { date?: string; label: string; items: { time: string; title: string; description?: string }[] }[];
 }
 export interface RetreatDetail {
   slug: string; title: string; shortName: string; theme: string;
@@ -144,7 +153,7 @@ export interface MergePreview {
   requiresAdminApproval?: boolean;
 }
 
-export type EventInput = Omit<EventItem, 'id' | 'version' | 'updatedAt' | 'registrationStatus' | 'source'> & {
+export type EventInput = Omit<EventItem, 'id' | 'version' | 'updatedAt' | 'registrationStatus' | 'source' | 'photoPath'> & {
   id?: string;
   expectedVersion?: number;
 };

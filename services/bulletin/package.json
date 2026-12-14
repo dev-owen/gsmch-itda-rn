@@ -26,6 +26,10 @@
     "dev:itda": "npm run dev:itda -w @bulletin/api",
     "preview:bulletin": "npm run sync:itda",
     "build:itda": "npm run build:itda -w @bulletin/api",
-    "sync:itda": "npm run test:compile -w @bulletin/api && node scripts/sync-bulletin-local.mjs"
+    "sync:itda": "npm run test:compile -w @bulletin/api && node scripts/sync-bulletin-local.mjs",
+    "prepare:itda:staging": "node deployment/prepare-free.mjs itda-staging",
+    "setup:itda:staging": "node deployment/setup-itda-database.mjs staging",
+    "build:itda:staging": "npm run prepare:itda:staging && npm run build:itda:assets && cd apps/api && WRANGLER_SEND_METRICS=false WRANGLER_WRITE_LOGS=false wrangler deploy --config wrangler.itda-staging.jsonc --dry-run --outdir dist-itda",
+    "deploy:itda:staging": "npm run prepare:itda:staging && npm run build:itda:assets && cd apps/api && WRANGLER_SEND_METRICS=false WRANGLER_WRITE_LOGS=false wrangler deploy --config wrangler.itda-staging.jsonc"
   }
 }

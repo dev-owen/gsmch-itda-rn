@@ -1,14 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useState, type PropsWithChildren } from 'react';
 import { AppState } from 'react-native';
 import type { AppUser, MobileProvider } from '@/domain/types';
-import { hasCompletedSignup } from '@/domain/kakao-profile';
+import { hasCompletedSignup, signupPhoneNumber } from '@/domain/kakao-profile';
 import { authClient, clearNativeAuthSessions, signInWith, signOutOf } from './auth';
 import { ApiError } from './errors';
 import { request } from './transport';
 import { createSessionRefreshGate } from './session-refresh';
 
-type Identity = { user: AppUser; needsKakaoProfile: boolean };
-type Session = { user: AppUser | null; needsKakaoProfile: boolean; loading: boolean; error: string | null; authErrorCode: string | null; refresh(): Promise<void>;
+type Identity = { user: AppUser; signupProvider: MobileProvider | null };
+type Session = { user: AppUser | null; signupProvider: MobileProvider | null; loading: boolean; error: string | null; authErrorCode: string | null; refresh(): Promise<void>;
   signIn(provider: MobileProvider, returnTo: string, privacyConsentVersion?: string): Promise<void>; signOut(): Promise<void>;
   deletedAccount: { appleManualRevocation?: boolean } | null;
   finishAccountDeletion(result: { appleManualRevocation?: boolean }): Promise<void>; dismissAccountDeletion(): void };
@@ -17,10 +17,13 @@ const Context = createContext<Session | null>(null);
 async function loadIdentity(): Promise<Identity> {
   const result = await request<{ user: AppUser }>('/v1/me');
   const user: AppUser = { ...result.user, status: result.user.status || 'active' };
-  if (hasCompletedSignup(user)) return { user, needsKakaoProfile: false };
+  const completed = hasCompletedSignup(user);
+  const hasPhone = !!signupPhoneNumber(user.phoneNumber);
+  if (completed && hasPhone) return { user, signupProvider: null };
   const session = await request<{ user: { id: string }; provider: string }>('/v1/account/session', { refreshSessionOnError: false });
   if (session.user.id !== user.id) throw new ApiError('SESSION_CHANGED', '로그인 계정이 바뀌었어요. 계정 정보를 다시 불러와 주세요.');
-  return { user, needsKakaoProfile: session.provider === 'kakao' };
+  if (session.provider === 'apple' && (!completed || !hasPhone)) return { user, signupProvider: 'apple' };
+  return { user, signupProvider: session.provider === 'kakao' && !completed ? 'kakao' : null };
 }
 
 export function SessionProvider({ children }: PropsWithChildren) {
@@ -40,7 +43,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
   const signIn = useCallback(async (provider: MobileProvider, returnTo: string, privacyConsentVersion?: string) => {
     setDeletedAccount(null);
     const epoch = refreshGate.beginAuthChange();
-    try { await signInWith(provider, { returnTo, privacyConsentVersion }); }
+    try { await signInWith(provider, { returnTo, privacyConsentVersion, appSignIn: true }); }
     catch (reason) { if (refreshGate.finishAuthChange(epoch)) setLoading(false); throw reason; }
     if (refreshGate.finishAuthChange(epoch)) await refresh();
   }, [refresh, refreshGate]);
@@ -57,7 +60,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
       if (refreshGate.finishAuthChange(epoch)) { setIdentity(null); setError(null); setAuthErrorCode(null); setDeletedAccount(result); setLoading(false); }
     }
   }, [refreshGate]);
-  return <Context.Provider value={{ user: identity?.user ?? null, needsKakaoProfile: identity?.needsKakaoProfile ?? false,
+  return <Context.Provider value={{ user: identity?.user ?? null, signupProvider: identity?.signupProvider ?? null,
     loading, error, authErrorCode, refresh, signIn, signOut, deletedAccount, finishAccountDeletion,
     dismissAccountDeletion: () => setDeletedAccount(null) }}>{children}</Context.Provider>;
 }

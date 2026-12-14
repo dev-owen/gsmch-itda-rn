@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterEvents, isPastEvent, upcomingEvents, weekRangeLabel } from '../src/domain/event-discovery.ts';
+import { eventCalendarMonth, filterEvents, isPastEvent, listEventHashtags, shiftSeoulMonth, upcomingEvents, weekRangeLabel } from '../src/domain/event-discovery.ts';
 
 const now = Date.parse('2026-11-13T12:00:00+09:00');
-const filters = { period: 'week', category: '전체', query: '' };
+const filters = { period: 'week', hashtag: null, query: '' };
 function event(id, fields = {}) {
   return { id, title: id, category: 'event', description: '', location: '', target: '', startsAt: null, endsAt: null,
     allDay: false, lifecycleStatus: 'active', ...fields };
@@ -68,13 +68,53 @@ test('search combines category with title, translated category, description, pla
   for (const query of [' winter ', '모집', '기도', '비전', '새가족']) {
     assert.deepEqual(ids(filterEvents(events, { ...filters, period: 'all', query }, now)), ['retreat']);
   }
-  assert.deepEqual(ids(filterEvents(events, { ...filters, period: 'all', category: 'event', query: '비전' }, now)), []);
   assert.deepEqual(ids(filterEvents(events, { ...filters, period: 'all', query: '행사' }, now)), ['worship']);
+});
+
+test('hashtag chips use actual tags and compose with search and period', () => {
+  const events = [
+    event('셀 OT', { startsAt: '2026-11-14T09:00:00+09:00', hashtags: ['셀', '믿음의 모험'] }),
+    event('모험원 모집', { category: 'recruitment', hashtags: ['믿음의 모험'] }),
+    event('지난 셀 모임', { startsAt: '2026-11-01T09:00:00+09:00', hashtags: ['셀'] }),
+    event('태그 없는 셀 공지'),
+  ];
+  assert.deepEqual(listEventHashtags(events), ['믿음의 모험', '셀']);
+  assert.deepEqual(ids(filterEvents(events, { ...filters, hashtag: '셀' }, now)), ['셀 OT']);
+  assert.deepEqual(ids(filterEvents(events, { ...filters, period: 'all', hashtag: '믿음의 모험', query: '모집' }, now)), ['모험원 모집']);
+  assert.deepEqual(ids(filterEvents(events, { ...filters, period: 'past', hashtag: '셀' }, now)), ['지난 셀 모임']);
+  // Searching "all" also reaches past items, matching team news search.
+  assert.deepEqual(ids(filterEvents(events, { ...filters, period: 'all', query: '#셀' }, now)), ['지난 셀 모임', '셀 OT']);
 });
 
 test('week labels cross month and year boundaries using Seoul dates', () => {
   assert.equal(weekRangeLabel(now), '11.13 – 11.19');
   assert.equal(weekRangeLabel(Date.parse('2026-12-30T15:00:00Z')), '12.31 – 1.06');
+});
+
+test('the month grid uses Seoul dates and pads weeks across leap days and year changes', () => {
+  const february = Date.parse('2028-01-31T15:00:00Z');
+  const { days, weeks } = eventCalendarMonth([], february);
+  assert.equal(days.length, 29);
+  assert.deepEqual(weeks[0].map(day => day?.number ?? null), [null, null, 1, 2, 3, 4, 5]);
+  assert.deepEqual(weeks.at(-1).map(day => day?.number ?? null), [27, 28, 29, null, null, null, null]);
+  assert.equal(shiftSeoulMonth(Date.parse('2026-12-31T12:00:00+09:00'), 1), Date.parse('2027-01-01T00:00:00+09:00'));
+});
+
+test('the calendar clips overlapping events to the displayed month and handles midnight end times', () => {
+  const events = [
+    event('retreat', { startsAt: '2026-10-30T10:00:00+09:00', endsAt: '2026-11-02T00:00:00+09:00', allDay: true }),
+    event('meeting', { startsAt: '2026-11-01T10:00:00+09:00', endsAt: '2026-11-02T00:00:00+09:00', lifecycleStatus: 'completed' }),
+    event('morning', { startsAt: '2026-11-01T15:00:00Z' }),
+    event('before month', { startsAt: '2026-10-31T10:00:00+09:00', endsAt: '2026-11-01T00:00:00+09:00' }),
+    event('after month', { startsAt: '2026-11-30T15:00:00Z' }),
+    event('undated'),
+    event('invalid date', { startsAt: 'not-a-date' }),
+  ];
+  const { days } = eventCalendarMonth(events, now);
+  assert.deepEqual(days.filter(day => day.events.length).map(day => [day.number, ids(day.events)]), [
+    [1, ['retreat', 'meeting']],
+    [2, ['retreat', 'morning']],
+  ]);
 });
 
 test('team news joins the swipe deck and search even when it has no dates', () => {
@@ -87,5 +127,5 @@ test('team news joins the swipe deck and search even when it has no dates', () =
     assert.deepEqual(ids(filterEvents(items, { ...filters, period: 'all', query }, now)), ['new-team']);
   }
   assert.deepEqual(ids(filterEvents(items, { ...filters, period: 'all', query: '카메라' }, now)), ['past-team']);
-  assert.deepEqual(ids(filterEvents(items, { ...filters, period: 'past', category: '미디어', query: '카메라' }, now)), ['past-team']);
+  assert.deepEqual(ids(filterEvents(items, { ...filters, period: 'past', query: '카메라' }, now)), ['past-team']);
 });

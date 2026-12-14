@@ -30,10 +30,11 @@ async function fixture(run) {
   await adminPool.query(`CREATE SCHEMA ${schema}`);
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 8, options: `-c search_path=${schema},public` });
   try {
-    for (const file of ['schema.sql', 'event-schema.sql', 'event-sync-schema.sql']) {
+    for (const file of ['schema.sql', 'event-schema.sql', 'event-bulletin-import-schema.sql', 'event-sync-schema.sql']) {
       await pool.query(await readFile(new URL(`../db/${file}`, import.meta.url), 'utf8'));
     }
     await pool.query("INSERT INTO app_users(user_id,name,role,is_member_verified) VALUES ('admin','관리자','admin',true),('member','성도','user',true)");
+    await pool.query("INSERT INTO admin_users(user_id,access_scope) VALUES ('admin','members')");
     const admin = { userId: 'admin', authVersion: 1 }, member = { userId: 'member', authVersion: 1 };
     const current = async () => (await pool.query('SELECT * FROM events ORDER BY id')).rows[0];
     const sync = (items = [source()], overrides = {}) => applyBulletinSnapshot(pool, snapshot(items, overrides), 'manual');
@@ -87,6 +88,21 @@ test('PostgreSQL sync: source updates cannot change application policy, private 
   assert.equal(row.publication_status, 'hidden'); assert.equal(row.lifecycle_status, 'cancelled'); assert.equal(row.registration_enabled, false);
   assert.equal((await pool.query('SELECT attendance_status FROM registrations')).rows[0].attendance_status, 'present');
   assert.equal((await pool.query("SELECT role FROM app_users WHERE user_id='member'")).rows[0].role, 'user');
+}));
+
+test('PostgreSQL sync: a deleted source stays deleted when its bulletin item changes or reappears', { skip: !databaseUrl }, async () => fixture(async ({ pool, admin, sync, current }) => {
+  await sync();
+  const first = await current();
+  await pool.query("UPDATE events SET deleted_at=now(),publication_status='hidden' WHERE id=$1", [first.id]);
+  assert.equal((await sync([])).missing, 0);
+  const result = await sync([source({ fields: { description: '주보 원문 수정' } })]);
+  assert.equal(result.created, 0);
+  assert.equal(result.unchanged, 1);
+  assert.equal((await pool.query('SELECT id FROM events')).rowCount, 1);
+  const deleted = await current();
+  assert.equal(deleted.description, first.description);
+  assert.ok(deleted.deleted_at);
+  await assert.rejects(() => changeSourceSyncMode(pool, admin, deleted.id, 'automatic', deleted.version), { code: 'NOT_FOUND' });
 }));
 
 test('PostgreSQL sync: manual content edits preserve overrides and explicit resume applies the latest preview', { skip: !databaseUrl }, async () => fixture(async ({ pool, admin, member, sync, current }) => {
