@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '@/components/app-text';
 import { AnnouncementLinks, openAnnouncementLink } from '@/components/announcement-links';
 import { AppIcon } from '@/components/app-icon';
@@ -9,7 +9,7 @@ import { api } from '@/services/api';
 import { useAction, useResource } from '@/hooks/use-resource';
 import { RetreatSchedule } from '@/components/retreat-ui';
 import { Badge, Body, Button, Card, ErrorState, LoadingState, Notice, Screen, Section } from '@/components/ui';
-import { palette } from '@/theme/tokens';
+import { elevation, palette } from '@/theme/tokens';
 
 const monthDay = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short' }).format(new Date(value));
 
@@ -30,6 +30,13 @@ export default function DongsuScreen() {
           <View style={styles.scriptureWords}><Text style={styles.reference}>주제말씀</Text><Text style={styles.scripture}>{scriptureReference}</Text></View>
         </View>
       </Card>
+      {(location || contact) && <View style={styles.quickActions}>
+        {location && <QuickAction icon="map-pin" label="길찾기" caption={location.name} disabled={action.busy}
+          onPress={() => void action.run(() => openAnnouncementLink(location.mapUrl))} />}
+        {contact && <QuickAction icon="phone" label="문의 전화" caption={contact.name} disabled={action.busy}
+          onPress={() => void action.run(() => Linking.openURL(`tel:${contact.phoneNumber}`))} />}
+      </View>}
+      {action.error && <Notice danger>{action.error}</Notice>}
       {location && <Section title="장소"><Card>
         <Text style={styles.summaryValue}>{location.name}</Text>
         <Body>{location.address}</Body>
@@ -39,10 +46,9 @@ export default function DongsuScreen() {
       </Card></Section>}
       {!!schedule?.length && <Section title="타임테이블"><RetreatSchedule schedule={schedule} /></Section>}
       {contact && <Section title="수련회 문의">
-        <Button label={`${contact.name} · ${contact.phoneNumber}`} variant="secondary" disabled={action.busy}
+        <Button label={`${contact.name} · ${contact.phoneNumber}`} variant="secondary" icon="phone" disabled={action.busy}
           onPress={() => void action.run(() => Linking.openURL(`tel:${contact.phoneNumber}`))} />
       </Section>}
-      {action.error && <Notice danger>{action.error}</Notice>}
     </Screen>;
   }
   const camp = resource.data.retreat;
@@ -71,7 +77,21 @@ export default function DongsuScreen() {
     <View style={styles.footer}><View style={styles.footerMark}><AppIcon name="heart" size={17} color={palette.forest} /></View><Text style={styles.footerTitle}>함께여서 더 따뜻한 겨울.</Text><Text style={styles.footerText}>선한목자 젊은이교회</Text></View>
   </Screen>;
 }
+function QuickAction({ icon, label, caption, onPress, disabled }: { icon: 'map-pin' | 'phone'; label: string; caption: string; onPress: () => void; disabled?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${label}, ${caption}`} disabled={disabled} onPress={onPress}
+    style={({ pressed }) => [styles.quickAction, pressed && { opacity: 0.75 }]}>
+    <View style={styles.quickIcon}><AppIcon name={icon} size={19} color={palette.white} /></View>
+    <View style={styles.quickCopy}><Text style={styles.quickLabel}>{label}</Text><Text numberOfLines={1} style={styles.quickCaption}>{caption}</Text></View>
+  </Pressable>;
+}
+
 const styles = StyleSheet.create({
+  quickActions: { flexDirection: 'row', gap: 10 },
+  quickAction: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 18, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, ...elevation.card },
+  quickIcon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.forestDark },
+  quickCopy: { flex: 1, minWidth: 0 },
+  quickLabel: { color: palette.ink, fontSize: 15, lineHeight: 21, fontWeight: '800' },
+  quickCaption: { color: palette.muted, fontSize: 12, lineHeight: 17 },
   hero: { backgroundColor: palette.sage, borderColor: palette.border, padding: 20, gap: 16, borderRadius: 26, overflow: 'hidden' },
   heroMain: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 },
   heroWords: { flex: 1, flexBasis: 145, minWidth: 145, gap: 16 },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasCompletedSignup, profilePeerGroups, requiredProfileInput } from '../src/domain/kakao-profile.ts';
+import { hasCompletedSignup, profilePeerGroups, requiredProfileInput, signupPhoneNumber } from '../src/domain/kakao-profile.ts';
 import { postLoginDestination, profileCompletionRoute, safeLoginDestination } from '../src/services/login-destination.ts';
 
 test('a provider nickname alone cannot complete the profile', () => {
@@ -38,6 +38,14 @@ test('profile completion preserves an internal return path and avoids auth route
   for (const path of [undefined, ['/events', '/account'], '//other.example/', '/\\other.example', '/events/../auth/complete-profile']) {
     assert.equal(safeLoginDestination(path), '/account');
   }
+});
+
+test('Apple signup accepts a formatted phone number and rejects missing or invalid contact data', () => {
+  assert.equal(signupPhoneNumber(' 010-2345-6789 '), '01023456789');
+  assert.equal(signupPhoneNumber('+82 (10) 2345-6789'), '+821023456789');
+  assert.equal(signupPhoneNumber(null), null);
+  assert.equal(signupPhoneNumber('010-2345'), null);
+  assert.equal(signupPhoneNumber('010-ABCD-6789'), null);
 });
 
 test('Kakao app sign-in opens News including after profile completion', () => {

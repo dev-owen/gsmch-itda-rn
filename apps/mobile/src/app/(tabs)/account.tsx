@@ -14,7 +14,7 @@ import { useAction, useResource } from '@/hooks/use-resource';
 import { AccessGate } from '@/components/access-gate';
 import { ProfileEditor } from '@/components/profile-editor';
 import { FlaticonAttribution } from '@/components/flaticon-attribution';
-import { Badge, Body, Button, Card, Notice, Row, Screen, Section } from '@/components/ui';
+import { Badge, Body, Button, Card, ListGroup, ListRow, Notice, Row, Screen, Section } from '@/components/ui';
 import { MemberInformationConsent, openPrivacyPolicy } from '@/components/privacy-consent';
 
 export default function AccountScreen() { const { user } = useSession(); return <AccessGate returnTo="/account"><AccountDetails key={user?.id} /></AccessGate>; }
@@ -40,40 +40,52 @@ function AccountDetails() {
   });
   const logout = () => void action.run(async () => { await signOut(); router.replace('/events'); });
   const verification = user?.isMemberVerified ? '성도 인증 완료' : user?.verificationRequestedAt ? '성도 인증 확인 중' : '성도 미인증';
-  return <Screen title="내 계정" right={<ProfileAvatar key={user?.profileImageUrl} imageUrl={user?.profileImageUrl} />}>
+  const verified = !!user?.isMemberVerified;
+  const pending = !verified && !!user?.verificationRequestedAt;
+  return <Screen title="내 계정">
     <View style={styles.content}>
-      <Section title="내 정보" right={<Row><Badge label={verification} tone={user?.isMemberVerified ? 'green' : 'gold'} />{user?.role === 'admin' && <Badge label="관리자" />}</Row>}>
-        <AccountBadges userId={user?.id} />
-        {user && <ProfileEditor key={user.id} user={user} onSaved={refresh} />}
-      </Section>
-      {!user?.isMemberVerified && <Section title="성도 인증"><Card style={styles.card}>
-        {user?.verificationRequestedAt ? <Button label="인증 상태 새로 확인" variant="secondary" compact busy={action.busy}
-          onPress={() => void action.run(refresh)} /> : <>
-          <Body>성도 대상 행사에 참여하려면 인증을 요청해 주세요.</Body>
+      <Card style={styles.profile}>
+        <ProfileAvatar key={user?.profileImageUrl} imageUrl={user?.profileImageUrl} />
+        <View style={styles.profileCopy}>
+          <Text style={styles.profileName}>{user?.name || '이름 미입력'}</Text>
+          <Text style={styles.profileMeta}>{[user?.peerGroup, user?.cellName, user?.teamName].filter(Boolean).join(' · ') || '선한목자 젊은이교회'}</Text>
+          <Row style={styles.profileBadges}><Badge label={verification} tone={verified ? 'green' : 'gold'} />{user?.role === 'admin' && <Badge label="관리자" />}</Row>
+        </View>
+      </Card>
+
+      {!verified && <Card style={[styles.card, styles.verify]}>
+        <View style={styles.verifyHeading}><AppIcon name="shield" size={20} /><Text style={styles.verifyTitle}>{pending ? '성도 인증을 확인하고 있어요' : '성도 인증이 필요해요'}</Text></View>
+        {pending ? <>
+          <Body muted>관리자가 확인하면 계정에 반영됩니다.</Body>
+          <Button label="인증 상태 새로 확인" variant="secondary" compact busy={action.busy} onPress={() => void action.run(refresh)} />
+        </> : <>
+          <Body muted>성도 대상 행사에 참여하려면 인증을 요청해 주세요.</Body>
           {user?.memberInformationConsented === false && <MemberInformationConsent requiredFor="성도 인증"
             accepted={memberInformationConsent} onChange={setMemberInformationConsent} disabled={action.busy} />}
-          <Button label="성도 인증 요청" variant="secondary" compact busy={action.busy}
+          <Button label="성도 인증 요청" compact busy={action.busy}
             disabled={user?.memberInformationConsented === false && !memberInformationConsent} onPress={verify} />
         </>}
-      </Card></Section>}
-      <Section title="로그인과 계정">
-        <Card style={styles.card}>
-          <Button label="로그인 수단 관리" variant="ghost" compact onPress={() => router.push('/account/login-methods')} />
-          <Row><View style={styles.action}><Button label="로그아웃" icon="log-out" variant="danger" compact disabled={action.busy}
-            onPress={() => setConfirm('logout')} /></View>
-          <View style={styles.action}><Button label="계정 삭제" variant="danger" compact disabled={action.busy}
-            onPress={() => setConfirm('delete')} /></View></Row>
-        </Card>
-      </Section>
+      </Card>}
       {action.notice && <Notice>{action.notice}</Notice>}
       {action.error && <Notice danger>{action.error}</Notice>}
-      <Section title="서비스 안내">
-        <Button label="개인정보 처리방침" variant="ghost" compact disabled={action.busy}
-          onPress={() => void action.run(openPrivacyPolicy)} />
-        <FlaticonAttribution />
-        <Button label="관리자 문의 · 잇다 모험장 오원종 010-4178-1136" variant="ghost" compact disabled={action.busy}
-          onPress={() => void action.run(() => Linking.openURL('tel:01041781136'))} />
+
+      <AccountBadges userId={user?.id} />
+
+      <Section title="내 정보">
+        {user && <ProfileEditor key={user.id} user={user} onSaved={refresh} />}
       </Section>
+
+      <ListGroup title="계정과 도움말">
+        <ListRow icon="key" label="로그인 수단 관리" onPress={() => router.push('/account/login-methods')} />
+        <ListRow icon="lock" label="개인정보 처리방침" disabled={action.busy} onPress={() => void action.run(openPrivacyPolicy)} trailing={<AppIcon name="arrow-up-right" size={15} color={palette.muted} />} />
+        <ListRow icon="phone" label="관리자에게 문의" description="잇다 모험장 오원종 · 010-4178-1136" disabled={action.busy} last
+          onPress={() => void action.run(() => Linking.openURL('tel:01041781136'))} />
+      </ListGroup>
+      <ListGroup>
+        <ListRow icon="log-out" label="로그아웃" disabled={action.busy} onPress={() => setConfirm('logout')} />
+        <ListRow icon="trash" label="계정 삭제" danger last disabled={action.busy} onPress={() => setConfirm('delete')} />
+      </ListGroup>
+      <FlaticonAttribution />
     </View>
     <Modal visible={confirm !== null} transparent animationType="fade" onRequestClose={() => setConfirm(null)}>
       <ScrollView contentContainerStyle={styles.backdrop} keyboardShouldPersistTaps="handled">
@@ -107,6 +119,7 @@ function AccountBadges({ userId }: { userId?: string }) {
       <View style={styles.badgeCopy}>
         <Text style={styles.badgeTitle}>내 배지</Text>
         <Text style={styles.badgeCount}>{badges.length}개 중 {earned.length}개 획득</Text>
+        <View style={styles.badgeTrack}><View style={[styles.badgeFill, { width: `${badges.length ? earned.length * 100 / badges.length : 0}%` }]} /></View>
       </View>
       {earned.length > 0 && <View style={styles.badgeIcons} aria-hidden>
         {earned.map(badge => <ActivityBadgeIcon key={badge.id} id={badge.id} size={25} />)}
@@ -119,7 +132,17 @@ function AccountBadges({ userId }: { userId?: string }) {
 const styles = StyleSheet.create({
   content: { gap: 14 },
   card: { padding: 14, gap: 8 },
-  avatar: { width: 48, height: 48, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.sage, overflow: 'hidden' },
+  profile: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },
+  profileCopy: { flex: 1, minWidth: 0, gap: 2 },
+  profileName: { color: palette.ink, fontSize: 20, lineHeight: 28, fontWeight: '800', letterSpacing: -0.4 },
+  profileMeta: { color: palette.muted, fontSize: 13, lineHeight: 20 },
+  profileBadges: { marginTop: 4, gap: 6 },
+  verify: { backgroundColor: palette.goldLight, borderColor: palette.goldLight, gap: 10 },
+  verifyHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  verifyTitle: { color: palette.ink, fontSize: 16, lineHeight: 24, fontWeight: '800' },
+  badgeTrack: { height: 6, borderRadius: 3, backgroundColor: palette.stone, overflow: 'hidden', marginTop: 6, maxWidth: 160 },
+  badgeFill: { height: '100%', borderRadius: 3, backgroundColor: palette.forest },
+  avatar: { width: 60, height: 60, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.sage, overflow: 'hidden' },
   avatarImage: { width: '100%', height: '100%' },
   action: { flexGrow: 1 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },

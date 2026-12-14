@@ -10,7 +10,7 @@ export default function configureApp({ config }: ConfigContext) {
   }
   if (api.protocol === 'https:') {
     config = { ...config,
-      ios: { ...config.ios, associatedDomains: ['applinks:' + api.hostname] },
+      ios: { ...config.ios, associatedDomains: ['applinks:' + api.hostname, 'webcredentials:' + api.hostname] },
       android: { ...config.android, intentFilters: [
         { action: 'VIEW', autoVerify: true, category: ['BROWSABLE', 'DEFAULT'],
           data: ['/auth/callback', '/auth/proof'].map(path => ({ scheme: 'https', host: api.hostname, path })) },

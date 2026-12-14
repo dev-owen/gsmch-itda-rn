@@ -25,9 +25,13 @@ export default function ActivityBadgesScreen() {
 
   return <Screen back title="내 배지" subtitle="활동을 하면 그에 맞는 배지를 받을 수 있어요."
     onRefresh={userId ? () => void attendance.reload() : undefined} refreshing={!!userId && attendance.loading}>
-    <Text accessibilityLiveRegion="polite" style={styles.summary}>{badges.length}개 중 {earned}개 획득</Text>
+    <View style={styles.progress}>
+      <Text accessibilityLiveRegion="polite" style={styles.summary}>{badges.length}개 중 {earned}개 획득</Text>
+      <View style={styles.track}><View style={[styles.fill, { width: `${badges.length ? earned * 100 / badges.length : 0}%` }]} /></View>
+    </View>
     <View style={styles.grid}>
-      {badges.map(badge => {
+      {/* Earned badges first, then the ones still to collect. */}
+      {[...badges].sort((a, b) => Number(b.earned) - Number(a.earned)).map(badge => {
         const isAttendance = badge.id === 'attendance';
         const status = badge.earned ? '획득 완료' : (isAttendance && attendanceStatus) || '미획득';
         return <Card key={badge.id} style={[styles.badge, badge.earned && styles.earnedBadge]}>
@@ -49,6 +53,9 @@ export default function ActivityBadgesScreen() {
 }
 
 const styles = StyleSheet.create({
+  progress: { gap: 8 },
+  track: { height: 8, borderRadius: 4, backgroundColor: palette.stone, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 4, backgroundColor: palette.forest },
   summary: { fontSize: 14, lineHeight: 22, fontWeight: '700', color: palette.forest },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   badge: { flexBasis: '46%', flexGrow: 1, padding: 12, gap: 8, alignItems: 'flex-start' },

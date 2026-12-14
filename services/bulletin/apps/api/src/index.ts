@@ -74,8 +74,14 @@ app.get('/.well-known/assetlinks.json', c => {
   return c.json(fingerprints.length ? [{ relation: ['delegate_permission/common.handle_all_urls'],
     target: { namespace: 'android_app', package_name: ANDROID_APP_PACKAGE, sha256_cert_fingerprints: fingerprints } }] : []);
 });
-app.get('/.well-known/apple-app-site-association', c => c.json({ applinks: { details: c.env.APPLE_TEAM_ID && c.env.APPLE_BUNDLE_ID
-  ? [{ appIDs: [c.env.APPLE_TEAM_ID + '.' + c.env.APPLE_BUNDLE_ID], components: [{ '/': '/auth/callback' }, { '/': '/auth/proof' }] }] : [] } }));
+app.get('/.well-known/apple-app-site-association', c => {
+  const appIds = c.env.APPLE_TEAM_ID && c.env.APPLE_BUNDLE_ID
+    ? [c.env.APPLE_TEAM_ID + '.' + c.env.APPLE_BUNDLE_ID] : [];
+  return c.json({
+    applinks: { details: appIds.length ? [{ appIDs: appIds, components: [{ '/': '/auth/callback' }, { '/': '/auth/proof' }] }] : [] },
+    webcredentials: { apps: appIds },
+  });
+});
 
 app.get('/auth/callback', c => nativeLoginReturnPage(c.req.raw, c.env.BETTER_AUTH_URL, 'callback'));
 app.get('/auth/proof', c => nativeLoginReturnPage(c.req.raw, c.env.BETTER_AUTH_URL, 'proof'));

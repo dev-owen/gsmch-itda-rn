@@ -3,7 +3,7 @@ import { View, type ColorValue } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { palette } from '@/theme/tokens';
 
-export type IconName = 'calendar' | 'home' | 'arrow-right' | 'arrow-up-right' | 'search' | 'map-pin' | 'users' | 'group' | 'check' | 'chevron-left' | 'chevron-right' | 'tent' | 'user' | 'bookmark' | 'clock' | 'mail' | 'lock' | 'heart' | 'book' | 'cross' | 'log-out';
+export type IconName = 'calendar' | 'home' | 'arrow-right' | 'arrow-up-right' | 'search' | 'map-pin' | 'users' | 'group' | 'check' | 'chevron-left' | 'chevron-right' | 'tent' | 'user' | 'bookmark' | 'clock' | 'mail' | 'lock' | 'heart' | 'book' | 'cross' | 'log-out' | 'phone' | 'shield' | 'key' | 'trash';
 
 const drawings: Record<IconName, ReactNode> = {
   calendar: <><Rect x="3.5" y="5" width="17" height="15.5" rx="3" /><Path d="M7.5 3v4m9-4v4M4 10h16m-12 4h2m4 0h2m-8 3.5h2" /></>,
@@ -27,6 +27,10 @@ const drawings: Record<IconName, ReactNode> = {
   book: <><Path d="M12 6c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1v15" /><Path d="M6 9h3m6 0h3" /></>,
   cross: <Path d="M12 3v18M5 9h14" />,
   'log-out': <><Path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4m6-13 5 5-5 5m-5-5h10" /></>,
+  phone: <Path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" />,
+  shield: <><Path d="M12 3 4.5 6v6c0 4.5 3.2 7.7 7.5 9 4.3-1.3 7.5-4.5 7.5-9V6L12 3Z" /><Path d="m9 12 2 2 4-4" /></>,
+  key: <><Circle cx="8" cy="15" r="4" /><Path d="m11 12 8-8m-3 3 2 2m-4 0 2 2" /></>,
+  trash: <Path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6m4-6v6" />,
 };
 
 /** Small, original line icons shared by every platform. */

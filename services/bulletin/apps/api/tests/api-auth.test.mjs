@@ -214,7 +214,7 @@ test('Good News records Google administrator approvals and replays concurrent im
   assert.notEqual((await nextIssue.json()).eventId, saved.eventId);
 }));
 
-test('PostgreSQL Kakao signup saves membership choices atomically and queues member verification only for a peer group', { skip: !databaseUrl }, async () => fixture(async ({ pool, user, request }) => {
+test('PostgreSQL signup saves Kakao and Apple profiles atomically and queues verification for a peer group', { skip: !databaseUrl }, async () => fixture(async ({ pool, user, request }) => {
   const member = await user('signup-member', 'kakao');
   const guest = await user('signup-guest', 'kakao');
   const apple = await user('signup-apple', 'apple');
@@ -223,7 +223,7 @@ test('PostgreSQL Kakao signup saves membership choices atomically and queues mem
   });
   const memberInput = { name: ' 김잇다 ', gender: 'male', peerGroup: '93또래', notChurchMember: false, memberInformationConsent: true };
   await denied(await submit(null, memberInput), 401, 'UNAUTHENTICATED');
-  await denied(await submit(apple, memberInput), 403, 'KAKAO_LOGIN_REQUIRED');
+  await denied(await submit(apple, memberInput), 422, 'VALIDATION_ERROR');
   await denied(await submit(member, { ...memberInput, gender: 'other' }), 422, 'VALIDATION_ERROR');
   await denied(await submit(member, { ...memberInput, peerGroup: '09또래' }), 422, 'VALIDATION_ERROR');
   await denied(await submit(member, { ...memberInput, notChurchMember: true }), 422, 'VALIDATION_ERROR');
@@ -266,6 +266,21 @@ test('PostgreSQL Kakao signup saves membership choices atomically and queues mem
   const verifiedRequest = await verifyApple({ memberInformationConsent: true });
   assert.equal(verifiedRequest.status, 200, await verifiedRequest.clone().text());
   assert.equal((await verifiedRequest.json()).user.memberInformationConsented, true);
+  const appleProfileResponse = await submit(apple, { ...memberInput, phoneNumber: '010-2345-6789' });
+  assert.equal(appleProfileResponse.status, 200, await appleProfileResponse.clone().text());
+  const { user: appleProfile } = await appleProfileResponse.json();
+  assert.equal(appleProfile.name, '김잇다');
+  assert.equal(appleProfile.gender, 'male');
+  assert.equal(appleProfile.peerGroup, '93또래');
+  assert.equal(appleProfile.phoneNumber, '01023456789');
+  assert.equal(appleProfile.signupCompleted, true);
+  const repeated = await submit(apple, { ...memberInput, name: '중복 입력', phoneNumber: '01099999999' });
+  assert.deepEqual(await repeated.json(), { user: appleProfile });
+
+  await pool.query('UPDATE app_users SET phone_number=NULL WHERE user_id=$1', [apple.id]);
+  const supplemental = await submit(apple, { memberInformationConsent: true, phoneNumber: '010-4321-9876' });
+  assert.equal(supplemental.status, 200, await supplemental.clone().text());
+  assert.deepEqual((await supplemental.json()).user, { ...appleProfile, phoneNumber: '01043219876', version: appleProfile.version + 1 });
 }));
 
 test('release app links advertise the configured signing identities for the two login routes', async () => {
@@ -276,6 +291,7 @@ test('release app links advertise the configured signing identities for the two 
   assert.deepEqual(android.target.sha256_cert_fingerprints, [fingerprint]);
   assert.equal(android.target.package_name, env.APPLE_BUNDLE_ID);
   const apple = await associations('apple-app-site-association');
+  assert.deepEqual(apple.webcredentials.apps, ['TESTTEAM.com.gsmchyouth.itda']);
   assert.deepEqual(apple.applinks.details[0], { appIDs: ['TESTTEAM.com.gsmchyouth.itda'],
     components: [{ '/': '/auth/callback' }, { '/': '/auth/proof' }] });
 });
@@ -484,7 +500,8 @@ test('PostgreSQL Apple: verified native login stores consent and a revocable cre
     method: 'POST', headers: { ...headers, ...extraHeaders }, body: JSON.stringify(body),
   });
   const login = (code, version, expectedNonce = nonce, ageConfirmed = true) => post('/api/auth/sign-in/social', { provider: 'apple',
-    callbackURL: 'itda://auth/callback', idToken: { token, nonce: expectedNonce, accessToken: 'untrusted-token' },
+    callbackURL: 'itda://auth/callback', idToken: { token, nonce: expectedNonce, accessToken: 'untrusted-token',
+      ...(code === 'valid-code' ? { user: { name: { firstName: 'Apple', lastName: 'Tester' } } } : {}) },
     additionalData: { appleAuthorizationCode: code, ...(version ? { privacyConsentVersion: version, ageConfirmed } : {}) },
   });
   assert.equal((await login('wrong-subject-code', PRIVACY_VERSION)).status, 401);
@@ -502,6 +519,7 @@ test('PostgreSQL Apple: verified native login stores consent and a revocable cre
   assert.equal(returning.status, 200);
   const secondLogin = await returning.json();
   assert.equal(secondLogin.user.id, client.user.id);
+  assert.equal((await (await request('/v1/me', sessionCookie(secondLogin.token))).json()).user.name, 'Apple Tester');
   assert.notEqual(secondLogin.token, client.token);
   const account = (await pool.query('SELECT * FROM "account"')).rows[0];
   assert.equal(account.idToken, null);

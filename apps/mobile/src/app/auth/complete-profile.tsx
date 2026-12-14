@@ -5,7 +5,7 @@ import { AppIcon } from '@/components/app-icon';
 import { AppText as Text } from '@/components/app-text';
 import { MemberInformationConsent, PrivacyConsentScreen } from '@/components/privacy-consent';
 import { RetreatChoice } from '@/components/retreat-ui';
-import { Body, Button, Card, Chip, ErrorState, Field, LoadingState, Notice, Row, Screen, common } from '@/components/ui';
+import { Body, Button, Card, Chip, ErrorState, Field, LoadingState, Notice, Row, Screen } from '@/components/ui';
 import { profileGenders, profilePeerGroups, requiredProfileInput, signupPhoneNumber, type SignupGender } from '@/domain/kakao-profile';
 import type { AppUser, MobileProvider } from '@/domain/types';
 import { useAction } from '@/hooks/use-resource';
@@ -66,9 +66,9 @@ function RequiredProfileForm({ user, provider, onSaved }: { user: AppUser; provi
       <Field label="이름" placeholder="참가에 사용할 이름" autoComplete="name"
         value={name} onChangeText={setName} maxLength={50} editable={!action.busy} />
       <Body>성별</Body>
-      <View accessibilityRole="radiogroup" accessibilityLabel="성별" style={common.gap}>
-        {profileGenders.map(option => <RetreatChoice key={option.value} label={option.label} selected={gender === option.value}
-          disabled={action.busy} onPress={() => setGender(option.value)} />)}
+      <View accessibilityRole="radiogroup" accessibilityLabel="성별" style={styles.genders}>
+        {profileGenders.map(option => <View key={option.value} style={styles.gender}><RetreatChoice label={option.label} selected={gender === option.value}
+          disabled={action.busy} onPress={() => setGender(option.value)} /></View>)}
       </View>
       <View style={styles.field}>
         <Body>또래</Body>
@@ -102,17 +102,27 @@ function RequiredProfileForm({ user, provider, onSaved }: { user: AppUser; provi
       {action.error && <Notice danger>{action.error}</Notice>}
       <Button label={user.signupCompleted ? needsPhone ? '저장하고 계속하기' : '동의하고 계속하기' : '회원가입 완료'} onPress={save} busy={action.busy} disabled={!canSave} />
     </Card>
-    <Button label="공개 행사 둘러보기" variant="ghost" disabled={action.busy} onPress={() => router.replace('/events')} />
-    <Button label="로그아웃" variant="ghost" disabled={action.busy} onPress={() => void action.run(async () => {
-      await signOut();
-      router.replace('/events');
-    })} />
-    <Button label="계정 삭제" variant="ghost" disabled={action.busy} onPress={() => router.push('/account/delete')} />
+    <Button label="나중에 하고 소식 둘러보기" variant="ghost" disabled={action.busy} onPress={() => router.replace('/events')} />
+    <View style={styles.links}>
+      <Pressable accessibilityRole="button" disabled={action.busy} onPress={() => void action.run(async () => {
+        await signOut();
+        router.replace('/events');
+      })} style={styles.link}><Text style={styles.linkText}>로그아웃</Text></Pressable>
+      <Text style={styles.linkDot}>·</Text>
+      <Pressable accessibilityRole="button" disabled={action.busy} onPress={() => router.push('/account/delete')} style={styles.link}><Text style={[styles.linkText, styles.dangerLink]}>계정 삭제</Text></Pressable>
+    </View>
   </Screen>;
 }
 
 const styles = StyleSheet.create({
   field: { gap: 8 },
+  genders: { flexDirection: 'row', gap: 10 },
+  gender: { flex: 1 },
+  links: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 },
+  link: { minHeight: 44, paddingHorizontal: 10, justifyContent: 'center' },
+  linkText: { color: palette.muted, fontSize: 13, lineHeight: 20, fontWeight: '600', textDecorationLine: 'underline' },
+  dangerLink: { color: palette.danger },
+  linkDot: { color: palette.muted },
   control: { minHeight: 52, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 1, borderColor: palette.border,
     borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   controlText: { color: palette.ink, fontSize: 15, lineHeight: 24, flexShrink: 1 },

@@ -79,6 +79,23 @@ export function EmptyState({ title, description, action }: { title: string; desc
 export function ErrorState({ message, onRetry, retrying }: { message: string; onRetry?: () => void; retrying?: boolean }) { return <Card><Notice danger>{message}</Notice>{onRetry && <Button label="다시 불러오기" variant="secondary" onPress={onRetry} busy={retrying} />}</Card>; }
 export function Row({ children, between = false, style }: { children: ReactNode; between?: boolean; style?: StyleProp<ViewStyle> }) { return <View style={[styles.row, between && { justifyContent: 'space-between' }, style]}>{children}</View>; }
 export function DetailRow({ label, value }: { label: string; value?: string | null }) { return <View style={styles.detailRow}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value || '추후 안내'}</Text></View>; }
+/** Grouped settings-style rows (Meetup profile/settings pattern). */
+export function ListGroup({ children, title }: { children: ReactNode; title?: string }) {
+  return <View style={styles.listGroup}>{title && <Text accessibilityRole="header" style={styles.listTitle}>{title}</Text>}<View style={styles.listCard}>{children}</View></View>;
+}
+export function ListRow({ label, description, icon, onPress, danger = false, disabled = false, trailing, last = false }: {
+  label: string; description?: string; icon?: IconName; onPress: () => void; danger?: boolean; disabled?: boolean; trailing?: ReactNode; last?: boolean;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={description ? `${label}, ${description}` : label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+    style={({ pressed }) => [styles.listRow, !last && styles.listRowBorder, disabled && styles.disabled, pressed && styles.listPressed]}>
+    {icon && <View style={[styles.listIcon, danger && { backgroundColor: palette.dangerLight }]}><AppIcon name={icon} size={18} color={danger ? palette.danger : palette.forest} /></View>}
+    <View style={styles.listCopy}>
+      <Text style={[styles.listLabel, danger && { color: palette.danger }]}>{label}</Text>
+      {description && <Text style={styles.listDescription}>{description}</Text>}
+    </View>
+    {trailing ?? (!danger && <AppIcon name="chevron-right" size={15} color={palette.muted} />)}
+  </Pressable>;
+}
 export function Divider() { return <View style={styles.divider} />; }
 export const common = StyleSheet.create({ gap: { gap: 14 }, smallGap: { gap: 8 }, grow: { flex: 1, minWidth: 0 }, title: { fontSize: 20, lineHeight: 30, fontWeight: '700', color: palette.ink, letterSpacing: -0.5 }, caption: { fontSize: 12, lineHeight: 19, color: palette.muted }, rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, largeValue: { fontSize: 32, lineHeight: 43, fontWeight: '700', color: palette.forest } });
 
@@ -98,5 +115,11 @@ const styles = StyleSheet.create({
   button: { minHeight: 52, paddingHorizontal: 22, paddingVertical: 14, borderRadius: 32, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 10 }, primary: { backgroundColor: palette.forestDark }, secondary: { backgroundColor: palette.sage }, ghost: { backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border }, danger: { backgroundColor: palette.danger }, kakao: { backgroundColor: palette.kakao }, compactButton: { minHeight: 44, paddingVertical: 10, paddingHorizontal: 17 }, disabled: { opacity: 0.46 }, pressed: { opacity: 0.75 }, buttonText: { fontSize: 15, lineHeight: 24, fontWeight: '700', color: palette.white, flexShrink: 1, textAlign: 'center' }, darkButtonText: { color: palette.forestDark },
   chip: { minHeight: 40, paddingHorizontal: 15, paddingVertical: 8, borderRadius: 20, backgroundColor: palette.stone, borderWidth: 1, borderColor: palette.stone, justifyContent: 'center' }, chipSelected: { backgroundColor: palette.forestDark, borderColor: palette.forestDark }, chipText: { color: palette.ink, fontWeight: '600', fontSize: 14, lineHeight: 20 }, chipTextSelected: { color: palette.white }, chipCount: { color: palette.muted, fontWeight: '700' }, badge: { alignSelf: 'flex-start', borderRadius: 20, paddingVertical: 5, paddingHorizontal: 10 }, badgeText: { fontSize: 12, lineHeight: 18, fontWeight: '700' },
   fieldWrap: { gap: 9 }, fieldLabel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, label: { color: palette.ink, fontSize: 14, lineHeight: 22, fontWeight: '600' }, input: { borderWidth: 1, borderColor: palette.border, borderRadius: 16, paddingHorizontal: 17, paddingVertical: 15, backgroundColor: palette.surface, fontSize: 16, lineHeight: 24, color: palette.ink, minHeight: 56 }, focusedLabel: { color: palette.forest }, focusedInput: { borderColor: palette.forest, backgroundColor: palette.white }, lockedInput: { backgroundColor: palette.sageLight, color: palette.muted, borderColor: palette.border }, multiline: { minHeight: 124, textAlignVertical: 'top' }, help: { fontSize: 12, lineHeight: 20, color: palette.muted }, notice: { padding: 15, backgroundColor: palette.sageLight, borderRadius: 17, flexDirection: 'row', gap: 10, alignItems: 'flex-start' }, noticeDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: palette.forest, marginTop: 8 }, dangerNotice: { backgroundColor: palette.dangerLight }, noticeText: { flex: 1, color: palette.forest, fontSize: 14, lineHeight: 23 },
+  listGroup: { gap: 8 }, listTitle: { color: palette.muted, fontSize: 13, lineHeight: 20, fontWeight: '700', paddingHorizontal: 4 },
+  listCard: { borderRadius: layout.radius, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, overflow: 'hidden', ...elevation.card },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 11 },
+  listRowBorder: { borderBottomWidth: 1, borderBottomColor: palette.border }, listPressed: { backgroundColor: palette.sageLight },
+  listIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.sageLight },
+  listCopy: { flex: 1, minWidth: 0, gap: 1 }, listLabel: { color: palette.ink, fontSize: 15, lineHeight: 22, fontWeight: '600' }, listDescription: { color: palette.muted, fontSize: 12, lineHeight: 18 },
   state: { paddingVertical: 36, alignItems: 'center', gap: 16 }, stateMark: { width: 64, height: 64, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.sageLight, marginBottom: 3 }, stateTitle: { fontSize: 20, lineHeight: 30, fontWeight: '700', textAlign: 'center', color: palette.ink }, stateText: { color: palette.muted, fontSize: 15, lineHeight: 25, textAlign: 'center' }, row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }, detailRow: { flexDirection: 'row', gap: 15, paddingVertical: 8 }, detailLabel: { width: 68, color: palette.muted, fontSize: 13, lineHeight: 24 }, detailValue: { flex: 1, fontWeight: '500', color: palette.ink, fontSize: 15, lineHeight: 24 }, divider: { height: 1, backgroundColor: palette.border, marginVertical: 4 },
 });

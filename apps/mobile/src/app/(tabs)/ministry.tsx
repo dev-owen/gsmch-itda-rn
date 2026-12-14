@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Keyboard, Pressable, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { AppState, Keyboard, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { Image } from 'expo-image';
 import { router, useFocusEffect, useIsFocused, useNavigation } from 'expo-router';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
-import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
+import { scheduleOnRN } from 'react-native-worklets';
 import { AppIcon } from '@/components/app-icon';
 import { AppText as Text } from '@/components/app-text';
 import { announcementLinkLabel, openAnnouncementLink } from '@/components/announcement-links';
 import { MinistryQuizCard } from '@/components/ministry-quiz-card';
 import { MinistryQuizCelebration } from '@/components/ministry-quiz-celebration';
-import { Button, Notice, Screen } from '@/components/ui';
+import { Button, Chip, Notice, Screen } from '@/components/ui';
 import { getMinistryQuizProgress, type MinistryTeamId } from '@/domain/ministry-quizzes';
 import { ministryTeams, type MinistryTeam } from '@/domain/ministry-teams';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
@@ -172,11 +172,6 @@ export default function MinistryScreen() {
     }));
   }, [changePage, page, position, changingPage]);
 
-  const step = useCallback((direction: number) => {
-    'worklet';
-    if (!dragging.get() && !changingPage.get()) snapTo(page + direction);
-  }, [dragging, page, changingPage, snapTo]);
-
   const swipe = useMemo(() => Gesture.Pan()
     .activeOffsetX([-12, 12])
     .failOffsetY([-12, 12])
@@ -206,6 +201,20 @@ export default function MinistryScreen() {
 
   useFocusEffect(useCallback(() => { void recordActivity({ kind: 'team', id: team.id }); }, [team.id]));
 
+  // Team chips: any team is one tap away instead of up to 5 arrow taps or swipes.
+  const chipsRef = useRef<ScrollViewInstance>(null);
+  const chipOffsets = useRef<number[]>([]);
+  useEffect(() => {
+    chipsRef.current?.scrollTo({ x: Math.max(0, (chipOffsets.current[index] ?? 0) - 40), animated: true });
+  }, [index]);
+  function jumpTo(target: number) {
+    if (target === index || dragging.get() || changingPage.get()) return;
+    const destination = page + target - index;
+    cancelAnimation(position);
+    position.set(destination);
+    changePage(destination);
+  }
+
   async function answerCorrectly(teamId: MinistryTeamId) {
     const updated = await recordActivity({ kind: 'ministryQuiz', id: teamId });
     if (updated && !updated.earnedLegacyQuizBadge && getMinistryQuizProgress(updated.solvedMinistryQuizzes).complete && navigation.isFocused()) {
@@ -227,23 +236,12 @@ export default function MinistryScreen() {
     </View>
 
     <View style={styles.carousel}>
-      <View style={styles.navigation}>
-        <Pressable accessibilityRole="button" accessibilityLabel="이전 팀" onPress={() => scheduleOnUI(step, -1)}
-          style={({ pressed }) => [styles.arrow, pressed && styles.pressed]}>
-          <AppIcon name="chevron-left" size={17} />
-        </Pressable>
-        <View style={styles.pagination}>
-          <Text accessibilityLiveRegion="polite" accessibilityLabel={`${total}개 팀 중 ${index + 1}번째, ${team.name}`}
-            style={styles.counter}>{index + 1} / {total}</Text>
-          <View aria-hidden style={styles.dots}>
-            {ministryTeams.map((item, position) => <View key={item.id} style={[styles.dot, index === position && styles.activeDot]} />)}
-          </View>
-        </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="다음 팀" onPress={() => scheduleOnUI(step, 1)}
-          style={({ pressed }) => [styles.arrow, pressed && styles.pressed]}>
-          <AppIcon name="chevron-right" size={17} />
-        </Pressable>
-      </View>
+      <ScrollView ref={chipsRef} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+        style={styles.teamChipRail} contentContainerStyle={styles.teamChips}>
+        {teams.map((item, position) => <View key={item.id} onLayout={event => { chipOffsets.current[position] = event.nativeEvent.layout.x; }}>
+          <Chip label={item.name} selected={index === position} accessibilityLabel={`${total}개 팀 중 ${position + 1}번째, ${item.name}`} onPress={() => jumpTo(position)} />
+        </View>)}
+      </ScrollView>
 
       <GestureDetector gesture={swipe} touchAction="pan-y" userSelect="none">
         <View collapsable={false} style={styles.viewport} onLayout={event => width.set(event.nativeEvent.layout.width)}>
@@ -255,11 +253,9 @@ export default function MinistryScreen() {
 
     <MinistryQuizCard key={team.id} teamId={team.id} solved={solvedMinistryQuizzes} onCorrect={id => void answerCorrectly(id)} />
     <View style={styles.contact}>
-      <Button label={applicationUrl ? announcementLinkLabel('팀 사역 신청하기', applicationUrl) : '팀 사역 신청 문의'}
-        icon="arrow-up-right" disabled={!applicationUrl || action.busy} onPress={() => {
-          if (applicationUrl) void action.run(() => openAnnouncementLink(applicationUrl));
-        }} />
-      {!applicationUrl && <Text style={styles.contactNote}>신청 링크가 준비되면 이용할 수 있어요.</Text>}
+      {applicationUrl ? <Button label={announcementLinkLabel(`${team.name} 신청하기`, applicationUrl)} icon="arrow-up-right" disabled={action.busy}
+        onPress={() => void action.run(() => openAnnouncementLink(applicationUrl))} />
+        : <View style={styles.pendingApply}><AppIcon name="clock" size={17} color={palette.muted} /><Text style={styles.contactNote}>{team.name} 신청 링크를 준비하고 있어요. 열리면 이 자리에 신청 버튼이 생겨요.</Text></View>}
     </View>
     {action.error && <Notice danger>{action.error}</Notice>}
     <MinistryQuizCelebration visible={celebrating} onClose={() => setCelebrating(false)}
@@ -302,5 +298,8 @@ const styles = StyleSheet.create({
   subteamName: { fontSize: 14, lineHeight: 21, fontWeight: '700', color: palette.forestDark },
   subteamDescription: { fontSize: 13, lineHeight: 20, color: palette.muted },
   contact: { gap: 6 },
-  contactNote: { fontSize: 12, lineHeight: 19, textAlign: 'center', color: palette.muted },
+  contactNote: { flex: 1, fontSize: 13, lineHeight: 20, color: palette.muted },
+  pendingApply: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 16, backgroundColor: palette.stone },
+  teamChipRail: { marginHorizontal: -20 },
+  teamChips: { gap: 8, paddingHorizontal: 20 },
 });
