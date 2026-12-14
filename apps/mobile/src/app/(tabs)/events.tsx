@@ -9,6 +9,7 @@ import { CompactEventCard } from '@/components/compact-event-card';
 import { EventCalendar, type CalendarSelection } from '@/components/event-calendar';
 import { CompactNewsCard } from '@/components/team-news-card';
 import { UpcomingRail } from '@/components/upcoming-rail';
+import { HashtagChip } from '@/components/event-hashtags';
 import { Button, Chip, EmptyState, ErrorState, LoadingState, Screen } from '@/components/ui';
 import { filterEvents, listEventHashtags, upcomingEvents, weekRangeLabel, type EventPeriod } from '@/domain/event-discovery';
 import { useNow } from '@/hooks/use-now';
@@ -49,6 +50,10 @@ export default function EventsScreen() {
   const filtering = !!query.trim() || !!hashtag;
   // Searching or picking a filter always shows matching results, whichever view was open.
   const showList = view === 'list' || filtering;
+  // Each tag shows how many items it would leave (the whole calendar when it is open); busy teams come first.
+  const countPeriod: EventPeriod = showList ? period : 'all';
+  const tagCounts = useMemo(() => Object.fromEntries(hashtags.map(tag => [tag, filterEvents(items, { period: countPeriod, hashtag: tag, query }, now).length])) as Record<string, number>, [items, hashtags, countPeriod, query, now]);
+  const sortedTags = useMemo(() => [...hashtags].sort((a, b) => (tagCounts[b] > 0 ? 1 : 0) - (tagCounts[a] > 0 ? 1 : 0)), [hashtags, tagCounts]);
 
   function resetFilters() {
     setQuery('');
@@ -109,14 +114,16 @@ export default function EventsScreen() {
         {periods.map(item => <Chip key={item.value} label={item.label} count={resource.data ? periodCounts[item.value] : undefined}
           accessibilityLabel={`${item.label}${resource.data ? `, ${periodCounts[item.value]}개` : ''}`}
           selected={showList && period === item.value} onPress={() => choosePeriod(item.value)} />)}
-        {hashtags.length > 0 && <View style={styles.chipDivider} />}
-        {hashtags.map(tag => <Chip key={tag} label={`#${tag}`} selected={hashtag === tag} onPress={() => setHashtag(hashtag === tag ? null : tag)} />)}
       </ScrollView>
+      {hashtags.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.chipRail} contentContainerStyle={styles.chips}
+        accessibilityLabel="팀 해시태그로 거르기">
+        {sortedTags.map(tag => <HashtagChip key={tag} tag={tag} count={resource.data ? tagCounts[tag] : undefined} selected={hashtag === tag} onPress={() => setHashtag(hashtag === tag ? null : tag)} />)}
+      </ScrollView>}
       {showList && period === 'week' && !filtering && <Text style={styles.dateRange}>{weekRangeLabel(now)}</Text>}
       {news.error && <ErrorState message="팀 소식을 불러오지 못했어요." onRetry={() => void news.reload()} />}
 
       {resource.loading && !resource.data ? <LoadingState label="교회 일정을 불러오고 있어요" /> : resource.error ? <ErrorState message={resource.error} onRetry={() => void resource.reload()} />
-        : !showList ? <EventCalendar events={events} now={now} selection={calendarSelection} onSelect={setCalendarSelection} />
+        : !showList ? <EventCalendar events={items} now={now} selection={calendarSelection} onSelect={setCalendarSelection} />
         : filtered.length > 0 ? <View style={styles.feed} accessibilityLiveRegion="polite">
           {filtered.map(item => 'contact' in item
             ? <CompactNewsCard key={`news:${item.id}`} news={item} />
@@ -155,6 +162,5 @@ const styles = StyleSheet.create({
   clearSearchText: { fontSize: 12, color: palette.forest, fontWeight: '600' },
   chipRail: { marginHorizontal: -20 },
   chips: { gap: 8, paddingHorizontal: 20, alignItems: 'center' },
-  chipDivider: { width: 1, height: 22, backgroundColor: palette.border, marginHorizontal: 2 },
   feed: { gap: 9 },
 });
