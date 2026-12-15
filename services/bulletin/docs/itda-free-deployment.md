@@ -69,9 +69,9 @@ Play 내부 테스트 및 TestFlight 로그인 검증은 [검증 전용 환경 �
 ```text
 Itda is a Korean-language app for news and events from the Good Shepherd Church young adults community.
 
-1. Guest browsing: Open “소식” (News), tap “일정 보기” (View schedule), and open a public event from the calendar or “목록” (List). When an event has an external signup page, open its link under “관련 링크” (Related links). Opening the link does not require an Itda account.
+1. Browse as a guest. Open “소식” (News) and tap an event to see its dates and location. To find an example, select “전체” (All) and search for “백서”. Open “젊은이교회 20주년 기념 백서 열람 안내” (20th anniversary publication). Events with an external link show it under “관련 링크” (Related links). Tap “달력” (Calendar) beside “소식 모아보기” to browse by date. The “팀 사역” (Team Ministries) tab shows team photos, and “동수” shows the winter retreat timetable.
 
-2. Sign-in: From “내 계정” (My Account), tap “로그인하기” (Sign in), accept the privacy notice, and confirm that you are 14 or older. Tap “카카오로 계속하기” (Continue with Kakao) and use the review credentials in App Review Information. To test Sign in with Apple, tap “Apple로 계속하기” (Continue with Apple) on an iPhone and complete the system prompt.
+2. Test sign-in. Tap the profile icon in the upper-right corner of “소식” (News), accept the privacy notice, and confirm that you are 14 or older. Tap “카카오로 계속하기” (Continue with Kakao) and enter the dedicated Kakao review credentials provided in the Sign-In Information section. If Kakao asks for two-factor authentication on the review device, please call the phone number in App Review Contact Information. The listed contact can help complete verification for this demo account by phone. To test Sign in with Apple on an iPhone, choose the Apple sign-in button on the same screen and follow the system prompts.
 
 3. If Kakao asks you to complete a new profile, enter a test name, select a gender, select “젊은이교회 성도가 아닙니다.” (I am not a member of this church community), and confirm the separate consent. Tap “회원가입 완료” (Complete signup), then “계속하기” (Continue). Kakao returns to “소식” (News). Open “내 계정” (My Account) to check the profile and sign-in methods. Church membership verification is optional for this check.
 
