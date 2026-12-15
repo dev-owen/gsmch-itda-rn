@@ -1,4 +1,3 @@
-import { useCallback } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '@/components/app-text';
 import { AnnouncementLinks, openAnnouncementLink } from '@/components/announcement-links';
@@ -6,6 +5,7 @@ import { AppIcon } from '@/components/app-icon';
 import { CommunityArtwork } from '@/components/community-artwork';
 import { GreenGradient } from '@/components/green-gradient';
 import { api } from '@/services/api';
+import { retreatHomeCache } from '@/services/public-content';
 import { useAction, useResource } from '@/hooks/use-resource';
 import { RetreatSchedule } from '@/components/retreat-ui';
 import { Badge, Body, Button, Card, ErrorState, LoadingState, Notice, Screen, Section } from '@/components/ui';
@@ -14,13 +14,13 @@ import { elevation, palette } from '@/theme/tokens';
 const monthDay = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short' }).format(new Date(value));
 
 export default function DongsuScreen() {
-  const resource = useResource(useCallback(() => api.getRetreatHome(), []));
+  const resource = useResource(api.getRetreatHome, '', retreatHomeCache);
   const action = useAction();
   if (resource.loading && !resource.data) return <Screen title="느동수"><LoadingState label="수련회 안내를 불러오고 있어요" /></Screen>;
   if (resource.error || !resource.data) return <Screen title="느동수"><ErrorState message={resource.error || '수련회 안내를 불러오지 못했습니다.'} onRetry={() => void resource.reload()} /></Screen>;
   if ('announcement' in resource.data) {
     const { title, slogan, meaning, scriptureReference, location, contact, schedule } = resource.data.announcement;
-    return <Screen title={title} refreshing={resource.loading} onRefresh={() => void resource.reload()}>
+    return <Screen title={title} showingSaved={resource.showingSaved} refreshing={resource.loading} onRefresh={() => void resource.reload()}>
       <Card style={styles.hero}>
         <GreenGradient light />
         <Text accessibilityRole="header" style={styles.theme}>{slogan}</Text>
@@ -53,7 +53,7 @@ export default function DongsuScreen() {
   }
   const camp = resource.data.retreat;
   const year = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric' }).format(new Date(camp.startsAt));
-  return <Screen title="느헤미야 동계수련회" refreshing={resource.loading} onRefresh={() => void resource.reload()}>
+  return <Screen title="느헤미야 동계수련회" showingSaved={resource.showingSaved} refreshing={resource.loading} onRefresh={() => void resource.reload()}>
     <Card style={styles.hero}>
       <GreenGradient light />
       {camp.isDemo && <Badge label="가상 행사" tone="gold" />}

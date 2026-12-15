@@ -15,6 +15,7 @@ import { filterEvents, listEventHashtags, upcomingEvents, weekRangeLabel, type E
 import { useNow } from '@/hooks/use-now';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/services/api';
+import { eventsCache, newsCache } from '@/services/public-content';
 import { useSession } from '@/services/session';
 import { palette } from '@/theme/tokens';
 
@@ -28,9 +29,9 @@ const periods = [
 export default function EventsScreen() {
   const { user } = useSession();
   const scope = `${user?.id || 'public'}:${user?.isMemberVerified}:${user?.role}:${user?.status}`;
-  const resource = useResource(useCallback(() => api.listEvents({ period: 'all' }), []), scope);
-  const news = useResource(api.listNews);
-  useLaunchContentReady(scope, !resource.loading && !news.loading);
+  const resource = useResource(useCallback(() => api.listEvents({ period: 'all' }), []), scope, eventsCache.list);
+  const news = useResource(api.listNews, '', newsCache.list);
+  useLaunchContentReady(scope, (!resource.loading || !!resource.data) && (!news.loading || !!news.data));
   const now = useNow();
   // List first (search + filters ready), calendar one tap away.
   const [view, setView] = useState<'calendar' | 'list'>('list');
@@ -66,7 +67,7 @@ export default function EventsScreen() {
   }
 
   const refresh = () => { void resource.reload(); void news.reload(); };
-  return <Screen refreshing={(resource.loading && !!resource.data) || (news.loading && !!news.data)} onRefresh={refresh}>
+  return <Screen showingSaved={resource.showingSaved || news.showingSaved} refreshing={(resource.loading && !!resource.data) || (news.loading && !!news.data)} onRefresh={refresh}>
     <View style={styles.header}>
       <View style={styles.headerCopy}>
         <View style={styles.brandLine}>
@@ -81,7 +82,7 @@ export default function EventsScreen() {
       </Pressable>
     </View>
 
-    {!resource.error && <UpcomingRail events={railEvents} now={now} />}
+    <UpcomingRail events={railEvents} now={now} />
 
     <View style={styles.discovery}>
       <View style={styles.discoveryHeading}>
@@ -121,8 +122,9 @@ export default function EventsScreen() {
       </ScrollView>}
       {showList && period === 'week' && !filtering && <Text style={styles.dateRange}>{weekRangeLabel(now)}</Text>}
       {news.error && <ErrorState message="팀 소식을 불러오지 못했어요." onRetry={() => void news.reload()} />}
+      {resource.error && <ErrorState message={resource.error} onRetry={() => void resource.reload()} />}
 
-      {resource.loading && !resource.data ? <LoadingState label="교회 일정을 불러오고 있어요" /> : resource.error ? <ErrorState message={resource.error} onRetry={() => void resource.reload()} />
+      {resource.loading && !resource.data && !items.length ? <LoadingState label="교회 일정을 불러오고 있어요" /> : resource.error && !items.length ? null
         : !showList ? <EventCalendar events={items} now={now} selection={calendarSelection} onSelect={setCalendarSelection} />
         : filtered.length > 0 ? <View style={styles.feed} accessibilityLiveRegion="polite">
           {filtered.map(item => 'contact' in item

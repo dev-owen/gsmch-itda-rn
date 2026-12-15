@@ -16,6 +16,7 @@ import { ministryTeams, type MinistryTeam } from '@/domain/ministry-teams';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useAction, useResource } from '@/hooks/use-resource';
 import { api } from '@/services/api';
+import { ministriesCache } from '@/services/public-content';
 import { recordActivity, useActivityProgress } from '@/services/activity-progress';
 import { palette } from '@/theme/tokens';
 
@@ -114,7 +115,7 @@ export default function MinistryScreen() {
   const [celebrating, setCelebrating] = useState(false);
   const navigation = useNavigation();
   const index = teamIndex(page);
-  const resource = useResource(api.getMinistries);
+  const resource = useResource(api.getMinistries, '', ministriesCache);
   const { data, reload } = resource;
   useFocusEffect(useCallback(() => { void reload(); }, [reload]));
   const teams = useMemo(() => {
@@ -206,7 +207,7 @@ export default function MinistryScreen() {
     }
   }
 
-  return <Screen scrollRef={scrollRef} refreshing={resource.loading} onRefresh={() => void reload()}>
+  return <Screen scrollRef={scrollRef} showingSaved={resource.showingSaved} refreshing={resource.loading} onRefresh={() => void reload()}>
     <View style={styles.header}>
       <View style={styles.heading}>
         <Text style={styles.church}>선한목자 젊은이교회</Text>

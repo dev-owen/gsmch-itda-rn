@@ -1,15 +1,17 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Linking, StyleSheet } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { NewsImage, formatNewsPeriod } from '@/components/team-news-card';
 import { Body, Button, Card, DetailRow, ErrorState, LoadingState, Notice, Screen, Section } from '@/components/ui';
 import { useAction, useResource } from '@/hooks/use-resource';
 import { api } from '@/services/api';
+import { newsCache } from '@/services/public-content';
 import { palette } from '@/theme/tokens';
 
 export default function NewsDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const resource = useResource(useCallback(() => api.getNews(id), [id]));
+  const cache = useMemo(() => newsCache.detail(id), [id]);
+  const resource = useResource(useCallback(() => api.getNews(id), [id]), '', cache);
   const action = useAction();
   const news = resource.data;
   if (resource.loading && !news) return <Screen back><LoadingState label="소식을 불러오고 있어요" /></Screen>;
@@ -17,7 +19,7 @@ export default function NewsDetailScreen() {
   const period = formatNewsPeriod(news);
   const applicationUrl = news.applicationUrl;
 
-  return <Screen back eyebrow={news.category} title={news.title} refreshing={resource.loading} onRefresh={() => void resource.reload()}>
+  return <Screen back eyebrow={news.category} title={news.title} showingSaved={resource.showingSaved} refreshing={resource.loading} onRefresh={() => void resource.reload()}>
     {news.imagePath && <NewsImage path={news.imagePath} title={`${news.title} 이미지`} style={styles.image} />}
     <Section title="소식 안내"><Body>{news.description}</Body></Section>
     <Card>

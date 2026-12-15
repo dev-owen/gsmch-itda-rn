@@ -26,7 +26,7 @@ export function useLaunchContentReady(scope: string, ready: boolean) {
 }
 
 export function AppLaunch({ children }: PropsWithChildren) {
-  const { user, loading: sessionLoading } = useSession();
+  const { user, offline, loading: sessionLoading } = useSession();
   const fontsReady = useTypographyReady();
   const pathname = usePathname();
   const reducedMotion = useReducedMotion();
@@ -44,7 +44,7 @@ export function AppLaunch({ children }: PropsWithChildren) {
   const expectedScope = `${user?.id || 'public'}:${user?.isMemberVerified}:${user?.role}:${user?.status}`;
   const home = pathname === '/' || pathname === '/events';
   const homeReady = !home || (contentSignal?.scope === expectedScope && contentSignal.ready);
-  const ready = !sessionLoading && fontsReady && homeReady;
+  const ready = (!sessionLoading || offline) && fontsReady && homeReady;
   const dismiss = visible && (continueRequested || (introComplete && ready));
 
   useEffect(() => {

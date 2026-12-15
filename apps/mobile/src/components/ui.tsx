@@ -9,8 +9,8 @@ import { AppIcon, type IconName } from '@/components/app-icon';
 import { BrandLoading } from '@/components/launch-screen';
 import { GreenGradient } from '@/components/green-gradient';
 
-export function Screen({ children, title, eyebrow, subtitle, back = false, right, refreshing, onRefresh, scrollRef, footer, progress }: {
-  children: ReactNode; title?: string; eyebrow?: string; subtitle?: string;
+export function Screen({ children, title, eyebrow, subtitle, back = false, right, refreshing, onRefresh, scrollRef, footer, progress, showingSaved }: {
+  children: ReactNode; title?: string; eyebrow?: string; subtitle?: string; showingSaved?: boolean;
   back?: boolean; right?: ReactNode; refreshing?: boolean; onRefresh?: () => void;
   scrollRef?: Ref<ScrollViewInstance>; footer?: ReactNode; progress?: { step: number; total: number };
 }) {
@@ -35,6 +35,7 @@ export function Screen({ children, title, eyebrow, subtitle, back = false, right
               {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
             </View>{right}
           </View>}
+          {showingSaved && <Notice>마지막으로 저장한 내용을 보고 있어요.</Notice>}
           {children}
         </View>
       </ScrollView>

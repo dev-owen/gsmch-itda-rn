@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, type PropsWithChildren } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { AppState } from 'react-native';
+import { useNetworkState } from 'expo-network';
 import type { AppUser, MobileProvider } from '@/domain/types';
 import { hasCompletedSignup, signupPhoneNumber } from '@/domain/kakao-profile';
 import { authClient, clearNativeAuthSessions, signInWith, signOutOf } from './auth';
@@ -8,7 +9,7 @@ import { request } from './transport';
 import { createSessionRefreshGate } from './session-refresh';
 
 type Identity = { user: AppUser; signupProvider: MobileProvider | null };
-type Session = { user: AppUser | null; signupProvider: MobileProvider | null; loading: boolean; error: string | null; authErrorCode: string | null; refresh(): Promise<void>;
+type Session = { user: AppUser | null; signupProvider: MobileProvider | null; offline: boolean; loading: boolean; error: string | null; authErrorCode: string | null; refresh(): Promise<void>;
   signIn(provider: MobileProvider, returnTo: string, privacyConsentVersion?: string): Promise<void>; signOut(): Promise<void>;
   deletedAccount: { appleManualRevocation?: boolean } | null;
   finishAccountDeletion(result: { appleManualRevocation?: boolean }): Promise<void>; dismissAccountDeletion(): void };
@@ -27,6 +28,9 @@ async function loadIdentity(): Promise<Identity> {
 }
 
 export function SessionProvider({ children }: PropsWithChildren) {
+  const network = useNetworkState();
+  const offline = network.isConnected === false || network.isInternetReachable === false;
+  const wasOffline = useRef(offline);
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +42,10 @@ export function SessionProvider({ children }: PropsWithChildren) {
     failure: reason => { setIdentity(null); setAuthErrorCode(reason instanceof ApiError ? reason.code : null); setError(reason instanceof ApiError && reason.status === 401 ? null : (reason as Error).message); },
     settled: () => setLoading(false),
   }), [refreshGate]);
+  useEffect(() => {
+    if (wasOffline.current && !offline) void refresh();
+    wasOffline.current = offline;
+  }, [offline, refresh]);
   useEffect(() => { void Promise.resolve().then(refresh); const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); }); return () => { subscription.remove(); refreshGate.invalidate(); }; }, [refresh, refreshGate]);
   useEffect(() => { const off = authClient.$store.listen('$sessionSignal', () => { void refresh(); }); return off; }, [refresh]);
   const signIn = useCallback(async (provider: MobileProvider, returnTo: string, privacyConsentVersion?: string) => {
@@ -61,7 +69,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
     }
   }, [refreshGate]);
   return <Context.Provider value={{ user: identity?.user ?? null, signupProvider: identity?.signupProvider ?? null,
-    loading, error, authErrorCode, refresh, signIn, signOut, deletedAccount, finishAccountDeletion,
+    offline, loading, error, authErrorCode, refresh, signIn, signOut, deletedAccount, finishAccountDeletion,
     dismissAccountDeletion: () => setDeletedAccount(null) }}>{children}</Context.Provider>;
 }
 

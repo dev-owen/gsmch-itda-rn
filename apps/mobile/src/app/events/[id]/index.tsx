@@ -1,12 +1,13 @@
 import { EventHashtags, eventHashtagColor } from '@/components/event-hashtags';
 import { AppText as Text } from '@/components/app-text';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import { Platform, StyleSheet, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { AnnouncementLinks, announcementLinkLabel, openAnnouncementLink, safeAnnouncementLinks } from '@/components/announcement-links';
 import { recordActivity } from '@/services/activity-progress';
 import { api } from '@/services/api';
+import { eventsCache } from '@/services/public-content';
 import { authClient } from '@/services/auth';
 import { API_ORIGIN } from '@/services/config';
 import { useSession } from '@/services/session';
@@ -23,7 +24,8 @@ export default function EventDetailScreen() {
   const action = useAction();
   const now = useNow();
   const scope = `${user?.id || 'public'}:${user?.isMemberVerified}:${user?.role}:${user?.status}`;
-  const resource = useResource(useCallback(() => api.getEvent(id), [id]), scope);
+  const cache = useMemo(() => eventsCache.detail(id), [id]);
+  const resource = useResource(useCallback(() => api.getEvent(id), [id]), scope, cache);
   const { data: event, reload } = resource;
   useFocusEffect(useCallback(() => { void reload(); }, [reload]));
   const eventId = event && !resource.error && !event.isDemo ? event.id : undefined;
@@ -50,7 +52,7 @@ export default function EventDetailScreen() {
     </View>
     <View style={styles.actionButton}><Button label={cta.label} icon={cta.icon} compact disabled={action.busy} onPress={cta.onPress} /></View>
   </View> : undefined;
-  return <Screen back eyebrow={categoryLabel(event.category)} title={event.title} refreshing={resource.loading} onRefresh={() => void reload()} footer={footer}>
+  return <Screen back eyebrow={categoryLabel(event.category)} title={event.title} showingSaved={resource.showingSaved} refreshing={resource.loading} onRefresh={() => void reload()} footer={footer}>
     {(event.isDemo || status.label !== '일정 안내' || !!event.hashtags?.length) && <Row>{event.isDemo && <Badge label="가상 행사" tone="gold" />}{status.label !== '일정 안내' && <Badge label={status.label} tone={status.tone} />}<EventHashtags tags={event.hashtags} /></Row>}
     <Card style={styles.facts}>
       <FactRow icon="clock" label="일정" value={formatEventRange(event)} accent={eventHashtagColor(event.hashtags?.[0] ?? '')} />
@@ -79,7 +81,7 @@ function EventPhoto({ path, title, membersOnly }: { path: string; title: string;
   }, [membersOnly, path]));
   if (failed || source.error) return <Body muted>소식 사진을 불러오지 못했어요.</Body>;
   if (!source.data) return null;
-  return <Image source={source.data} accessible accessibilityLabel={`${title} 안내 이미지`} contentFit="contain" cachePolicy="none"
+  return <Image source={source.data} accessible accessibilityLabel={`${title} 안내 이미지`} contentFit="contain" cachePolicy={membersOnly ? 'none' : 'memory-disk'}
     style={[styles.photo, { aspectRatio }]} onError={() => setFailed(true)}
     onLoad={({ source: { width, height } }) => { if (width > 0 && height > 0) setAspectRatio(Math.max(0.55, width / height)); }} />;
 }
