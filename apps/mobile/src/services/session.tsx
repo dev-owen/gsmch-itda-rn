@@ -23,8 +23,8 @@ async function loadIdentity(): Promise<Identity> {
   if (completed && hasPhone) return { user, signupProvider: null };
   const session = await request<{ user: { id: string }; provider: string }>('/v1/account/session', { refreshSessionOnError: false });
   if (session.user.id !== user.id) throw new ApiError('SESSION_CHANGED', '로그인 계정이 바뀌었어요. 계정 정보를 다시 불러와 주세요.');
-  if (session.provider === 'apple' && (!completed || !hasPhone)) return { user, signupProvider: 'apple' };
-  return { user, signupProvider: session.provider === 'kakao' && !completed ? 'kakao' : null };
+  const { provider } = session;
+  return { user, signupProvider: provider === 'kakao' || provider === 'apple' ? provider : null };
 }
 
 export function SessionProvider({ children }: PropsWithChildren) {

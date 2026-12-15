@@ -54,7 +54,7 @@ export function PrivacyAcknowledgement({ accepted, onChange, collapsible = false
   const [expanded, setExpanded] = useState(!collapsible);
   return <>
     {collapsible && <View style={styles.summary}>
-      <Text style={styles.disclosure}>수집 항목: 로그인 계정 식별자, 이름·성별, 카카오 이메일·프로필 사진, Apple 가입 시 연락처 · 이용 목적: 계정 확인 · 보유 기간: 탈퇴할 때까지</Text>
+      <Text style={styles.disclosure}>수집 항목: 로그인 계정 식별자, 이름·성별, 카카오 이메일·프로필 사진, 가입 시 연락처 · 이용 목적: 계정 확인 · 보유 기간: 탈퇴할 때까지</Text>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} style={({ pressed }) => [styles.more, pressed && styles.pressed]}>
         <Text style={styles.moreText}>{expanded ? '자세한 내용 접기' : '자세한 내용 보기'}</Text>
         <View style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}><AppIcon name="chevron-right" size={14} /></View>
@@ -62,7 +62,7 @@ export function PrivacyAcknowledgement({ accepted, onChange, collapsible = false
     </View>}
     {expanded && <><View style={styles.policyCopy}>
       <Text style={styles.disclosure}>카카오는 계정 식별자와 제공된 이름·이메일·프로필 사진을, Apple은 계정 식별자와 제공을 선택한 이름을 계정 확인에 사용합니다.</Text>
-      <Text style={styles.disclosure}>가입 시 이름과 성별을 내 정보에 저장합니다. Apple 계정으로 가입하면 연락처도 입력합니다. 성도 정보는 가입 단계에서 별도로 동의받습니다.</Text>
+      <Text style={styles.disclosure}>가입 시 이름, 성별, 연락처를 내 정보에 저장합니다. 성도 정보는 가입 단계에서 별도로 동의받습니다.</Text>
       <Text style={styles.disclosure}>계정과 동의 정보는 탈퇴할 때까지 보관합니다. 동의하지 않아도 공개 소식과 행사를 볼 수 있어요.</Text>
       <Text style={styles.disclosure}>외부 신청 정보는 해당 페이지의 안내를 따릅니다. 오류 진단에 사용하는 정보와 처리 방식은 개인정보 처리방침에서 확인할 수 있어요.</Text>
     </View>

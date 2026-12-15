@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasCompletedSignup, profilePeerGroups, requiredProfileInput, signupPhoneNumber } from '../src/domain/kakao-profile.ts';
+import { formatSignupPhoneInput, hasCompletedSignup, profilePeerGroups, requiredProfileInput, signupPhoneNumber } from '../src/domain/kakao-profile.ts';
 import { postLoginDestination, profileCompletionRoute, safeLoginDestination } from '../src/services/login-destination.ts';
 
 test('a provider nickname alone cannot complete the profile', () => {
@@ -40,12 +40,17 @@ test('profile completion preserves an internal return path and avoids auth route
   }
 });
 
-test('Apple signup accepts a formatted phone number and rejects missing or invalid contact data', () => {
-  assert.equal(signupPhoneNumber(' 010-2345-6789 '), '01023456789');
-  assert.equal(signupPhoneNumber('+82 (10) 2345-6789'), '+821023456789');
-  assert.equal(signupPhoneNumber(null), null);
-  assert.equal(signupPhoneNumber('010-2345'), null);
-  assert.equal(signupPhoneNumber('010-ABCD-6789'), null);
+test('signup formats domestic and +82 mobile numbers without truncating invalid input', () => {
+  for (const input of [' 010-2345-6789 ', '01023456789', '+82 (10) 2345-6789']) {
+    assert.equal(signupPhoneNumber(input), '010-2345-6789');
+    assert.equal(formatSignupPhoneInput(input), '010-2345-6789');
+  }
+  for (const input of [null, '010-2345', '010-ABCD-6789', '011-2345-6789', '010234567890', '+1 1234567890']) {
+    assert.equal(signupPhoneNumber(input), null);
+  }
+  assert.equal(formatSignupPhoneInput('01023456'), '010-2345-6');
+  assert.equal(formatSignupPhoneInput('010-2345-'), '010-2345');
+  assert.equal(formatSignupPhoneInput('010234567890'), '010234567890');
 });
 
 test('Kakao app sign-in opens News including after profile completion', () => {

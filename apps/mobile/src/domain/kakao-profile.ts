@@ -16,8 +16,18 @@ type SignupFields = { name: string; gender: SignupGender; peerGroup: string | nu
 export type SignupProfileInput = SignupConsent | (SignupConsent & SignupFields);
 
 export function signupPhoneNumber(value?: string | null) {
-  const normalized = value?.trim().replace(/[\s().-]/g, '') ?? '';
-  return /^\+?\d{8,15}$/.test(normalized) ? normalized : null;
+  const compact = value?.trim().replace(/[ \t().-]/g, '') ?? '';
+  const match = /^(?:010|\+8210)([0-9]{4})([0-9]{4})$/.exec(compact);
+  return match ? `010-${match[1]}-${match[2]}` : null;
+}
+
+export function formatSignupPhoneInput(value: string) {
+  const formatted = signupPhoneNumber(value);
+  if (formatted) return formatted;
+  const digits = value.replace(/-/g, '');
+  return /^010[0-9]{0,7}$/.test(digits)
+    ? [digits.slice(0, 3), digits.slice(3, 7), digits.slice(7)].filter(Boolean).join('-')
+    : value;
 }
 
 export function hasCompletedSignup({ name, gender, peerGroup, signupCompleted, memberInformationConsented }: Profile) {

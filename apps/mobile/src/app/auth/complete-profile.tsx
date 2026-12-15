@@ -6,7 +6,7 @@ import { AppText as Text } from '@/components/app-text';
 import { MemberInformationConsent, PrivacyConsentScreen } from '@/components/privacy-consent';
 import { RetreatChoice } from '@/components/retreat-ui';
 import { Body, Button, Card, Chip, ErrorState, Field, LoadingState, Notice, Row, Screen } from '@/components/ui';
-import { profileGenders, profilePeerGroups, requiredProfileInput, signupPhoneNumber, type SignupGender } from '@/domain/kakao-profile';
+import { formatSignupPhoneInput, profileGenders, profilePeerGroups, requiredProfileInput, signupPhoneNumber, type SignupGender } from '@/domain/kakao-profile';
 import type { AppUser, MobileProvider } from '@/domain/types';
 import { useAction } from '@/hooks/use-resource';
 import { api } from '@/services/api';
@@ -39,7 +39,7 @@ export default function CompleteProfileScreen() {
 function RequiredProfileForm({ user, provider, onSaved }: { user: AppUser; provider: MobileProvider; onSaved: (user: AppUser) => Promise<void> }) {
   const { signOut } = useSession();
   const [name, setName] = useState(provider === 'apple' || user.gender || user.peerGroup ? user.name : '');
-  const [phoneNumber, setPhoneNumber] = useState(user.phoneNumber ?? '');
+  const [phoneNumber, setPhoneNumber] = useState(signupPhoneNumber(user.phoneNumber) ?? '');
   const [gender, setGender] = useState<SignupGender | ''>(user.gender === 'male' || user.gender === 'female' ? user.gender : '');
   const [peerGroup, setPeerGroup] = useState<string | null>(profilePeerGroups.find(option => option === user.peerGroup) ?? null);
   const [notChurchMember, setNotChurchMember] = useState(false);
@@ -47,7 +47,7 @@ function RequiredProfileForm({ user, provider, onSaved }: { user: AppUser; provi
   const [memberInformationConsent, setMemberInformationConsent] = useState(user.memberInformationConsented === true);
   const action = useAction();
   const peerGroupDisabled = notChurchMember || action.busy;
-  const needsPhone = provider === 'apple' && (!user.signupCompleted || !signupPhoneNumber(user.phoneNumber));
+  const needsPhone = !signupPhoneNumber(user.phoneNumber);
   const normalizedPhone = signupPhoneNumber(phoneNumber);
   const canSave = memberInformationConsent && (!needsPhone || !!normalizedPhone)
     && (user.signupCompleted || !!name.trim() && !!gender && (notChurchMember || !!peerGroup));
@@ -94,8 +94,9 @@ function RequiredProfileForm({ user, provider, onSaved }: { user: AppUser; provi
       </Pressable>
       </>}
       {needsPhone && <>
-        <Field label="연락처" placeholder="010-1234-5678" autoComplete="tel" keyboardType="phone-pad"
-          value={phoneNumber} onChangeText={setPhoneNumber} maxLength={40} editable={!action.busy} />
+        <Field label="연락처 (필수)" placeholder="010-1234-5678" autoComplete="tel" keyboardType="phone-pad"
+          help="010으로 시작하는 휴대전화 번호를 입력해 주세요."
+          value={phoneNumber} onChangeText={value => setPhoneNumber(formatSignupPhoneInput(value))} maxLength={40} editable={!action.busy} />
         <Body muted>연락처는 계정과 내 정보 관리에 사용하며 탈퇴할 때까지 보관합니다.</Body>
       </>}
       {!user.memberInformationConsented && <MemberInformationConsent requiredFor="회원가입" accepted={memberInformationConsent} onChange={setMemberInformationConsent} disabled={action.busy} />}
