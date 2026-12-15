@@ -64,6 +64,12 @@
     }
   },
   "submit": {
+    "android-closed": {
+      "android": {
+        "track": "alpha",
+        "releaseStatus": "completed"
+      }
+    },
     "testflight": {
       "ios": {}
     },

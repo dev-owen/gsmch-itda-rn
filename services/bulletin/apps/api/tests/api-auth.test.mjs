@@ -408,8 +408,8 @@ test('PostgreSQL Kakao: browser OAuth persists explicit consent and deletion unl
   const headers = { 'Content-Type': 'application/json' };
   const verifier = '91'.repeat(32);
   const challenge = createHash('sha256').update(verifier).digest('hex');
-  const callbackURL = env.BETTER_AUTH_URL + '/auth/native-complete?screen=callback&transport=https&action=login&challenge=' + challenge;
-  async function login(version, ageConfirmed = true) {
+  async function login(version, ageConfirmed = true, transport = 'https') {
+    const callbackURL = env.BETTER_AUTH_URL + '/auth/native-complete?screen=callback&transport=' + transport + '&action=login&challenge=' + challenge;
     const start = await request('/api/auth/sign-in/social', null, { method: 'POST', headers, body: JSON.stringify({
       provider: 'kakao', callbackURL, additionalData: version ? { privacyConsentVersion: version, ageConfirmed } : {},
     }) });
@@ -439,8 +439,14 @@ test('PostgreSQL Kakao: browser OAuth persists explicit consent and deletion unl
   const responses = await Promise.all([exchange(verifier), exchange(verifier)]);
   assert.deepEqual(responses.map(r => r.status).sort(), [200, 401]);
   const cookie = responses.find(r => r.ok).headers.getSetCookie()[0].split(';')[0];
-  const returning = await login();
-  const returningCode = new URL(returning.headers.get('Location')).searchParams.get('code');
+  const returning = await login(undefined, true, 'scheme');
+  const returningRedirect = new URL(returning.headers.get('Location'));
+  assert.equal(returningRedirect.protocol, 'itda:');
+  assert.equal(returningRedirect.hostname, 'auth');
+  assert.equal(returningRedirect.pathname, '/callback');
+  assert.deepEqual([...returningRedirect.searchParams.keys()], ['code']);
+  assert.equal(returning.headers.has('Set-Cookie'), false);
+  const returningCode = returningRedirect.searchParams.get('code');
   const second = await request('/api/auth/native-exchange', null, { method: 'POST', headers, body: JSON.stringify({ verifier, code: returningCode }) });
   assert.equal(second.status, 200);
   const secondCookie = second.headers.getSetCookie()[0].split(';')[0];
